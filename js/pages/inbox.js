@@ -8,17 +8,19 @@ import { sync, onSync, syncAll } from '../mail/sync.js';
 import { gmailStatus, debug as mcpDebug } from '../mail/gmail-mcp.js';
 import { accounts, startGoogle, startMicrosoft, removeAccount, clientIds, tokenValid, upsertAccount } from '../mail/oauth.js';
 import { SERVICES, serviceName, bridgeReady, checkMailbox } from '../mail/imap-bridge.js';
-import { importFile, importText, unlock, aiRead, saveReviewed, ignoreDoc, undoDoc, forgetDoc, canReopen } from '../importer.js';
+import { importFile, importText, importBankTexts, importBankTextsFile, unlock, aiRead, saveReviewed, ignoreDoc, undoDoc, forgetDoc, canReopen } from '../importer.js';
+import { splitMessages, parseBankSms } from '../parse/sms.js';
+import { TXN_CATS } from '../data/categories.js';
 import { parseText } from '../parse/index.js';
 import { KIND_LABEL } from '../parse/detect.js';
 import { canApply } from '../ingest.js';
 import { POLICY_TYPES } from '../data/categories.js';
 import { SPEND_CATS } from '../data/catalog.js';
 import { CYCLE_OPTS, FREQ_OPTS, LOAN_TYPES } from '../forms.js';
-import { inr, fmtDate, ago, errText, by } from '../util.js';
+import { inr, fmtDate, ago, errText, by, sum, today } from '../util.js';
 import { PageHead, useAsync } from './common.js';
 
-const SOURCE = { email: 'from e-mail', upload: 'file', paste: 'pasted' };
+const SOURCE = { email: 'from e-mail', upload: 'file', paste: 'pasted', sms: 'bank texts' };
 const PENDING = ['locked', 'review', 'failed'];
 const DONE = ['applied', 'ignored', 'undone'];
 const WHERE = { cc: (a) => '#card-' + (a.find((x) => x.col === 'cards')?.id || ''), cas: () => '#invest', epf: () => '#epf', insurance: () => '#insurance', loan: (a) => '#loan-' + (a.find((x) => x.col === 'loans')?.id || ''), sub: () => '#subs', offer: () => '#offers', bank: () => '#invest' };
@@ -245,6 +247,15 @@ function PasteSheet({ close }) {
     setBusy(true);
     try {
       const first = text.trim().split('\n')[0].slice(0, 80);
+      // Several bank texts pasted together are read one by one.
+      const msgs = splitMessages(text);
+      if (msgs.length > 1 && msgs.filter((m) => parseBankSms(m.text, m)).length > 1) {
+        const r = await importBankTexts(text, { name: 'Pasted bank texts' });
+        toast(bankTextsToast(r), r.doc ? 'good' : 'info', 6000);
+        if (r.doc) close();
+        setBusy(false);
+        return;
+      }
       const res = await importText(text, { source: 'paste', name: 'Pasted text', subject: first });
       const d = res?.doc;
       if (d?.status === 'applied') { toast(d.summary, 'good', 5000); close(); }
@@ -267,6 +278,41 @@ function PasteSheet({ close }) {
 }
 const openPaste = () => openSheet((close) => html`<${PasteSheet} close=${close} />`);
 
+// ---------- bank texts (the iPhone Shortcut's file) ----------
+function bankTextsToast(r) {
+  const parts = [r.doc && r.doc.summary.replace(/ from bank texts$/, ' added'), r.same && `${r.same} already here`,
+    r.other && `${r.other} not bank alert${r.other === 1 ? '' : 's'}`, r.failed && `${r.failed} could not be saved`].filter(Boolean);
+  return parts.join(' · ') || 'No texts in this file';
+}
+
+function BankTexts() {
+  const [busy, setBusy] = useState(false);
+  const spends = store.all('spends').sort(by((x) => x.date || '', -1));
+  const month = today().slice(0, 7);
+  const thisMonth = spends.filter((x) => (x.date || '').startsWith(month));
+  const pick = async (files) => {
+    setBusy(true);
+    try { toast(bankTextsToast(await importBankTextsFile(files[0])), 'good', 6000); } catch (e) { toast(errText(e), 'bad', 6000); }
+    setBusy(false);
+  };
+  const remove = async (x) => {
+    if (!(await confirmBox({ title: 'Delete this spend?', body: `${inr(x.amount, { dec: true })} at ${x.desc}, ${fmtDate(x.date)}. Importing the same text again will not bring it back.`, ok: 'Delete', danger: true }))) return;
+    store.del('spends', x.id);
+  };
+  return html`<div class="panel">
+    <p style="margin-top:0">Card spends, UPI payments and card bills from your bank's texts. On iPhone, a Shortcut saves each bank text to a file in iCloud Drive (the steps are in Kosh's README). Choose that file here now and then: Kosh adds what is new and skips texts it already has.</p>
+    <div class="btns">
+      <${FilePick} kind="primary" icon="file" accept=".txt,text/plain" multiple=${false} onFiles=${pick}>${busy ? 'Reading…' : 'Import texts file'}</${FilePick}>
+      <${Btn} icon="file" onClick=${openPaste}>Paste texts</${Btn}>
+    </div>
+    ${spends.length > 0 && html`<div class="hr"></div>
+      <p class="muted small">${thisMonth.length} this month, ${inr(sum(thisMonth, (x) => x.amount))}. Tap one to delete it.</p>
+      <${List}>${spends.slice(0, 8).map((x) => html`<${Row} key=${x.id} icon="tag" title=${x.desc}
+        sub=${[fmtDate(x.date), TXN_CATS[x.cat] || 'Other', x.last4 ? `${x.via === 'card' ? 'card' : x.bank || 'account'} ••${x.last4}` : x.bank].filter(Boolean).join(' · ')}
+        right=${inr(x.amount, { dec: true })} onClick=${() => remove(x)} />`)}</${List}>`}
+  </div>`;
+}
+
 // ---------- one document ----------
 const F = (k, label, o = {}) => ({ k, label, half: true, ...o });
 const REVIEW = {
@@ -287,6 +333,8 @@ const REVIEW = {
   offer: [F('issuer', 'Bank'), F('title', 'Offer', { required: true, half: false }), F('value', 'Benefit'), F('validTill', 'Valid till', { type: 'date' }),
     F('category', 'Spend type', { type: 'select', options: SPEND_CATS.map((c) => ({ value: c.id, label: c.label })) })],
   bank: [F('bank', 'Bank'), F('account', 'Account (last 4)'), F('closing', 'Balance', { type: 'money', required: true }), F('asOf', 'As of', { type: 'date' })],
+  spend: [F('desc', 'Paid to', { required: true }), F('amount', 'Amount', { type: 'money', required: true }), F('date', 'Date', { type: 'date', required: true }),
+    F('cat', 'Category', { type: 'select', options: Object.entries(TXN_CATS).map(([value, label]) => ({ value, label })) }), F('last4', 'Card or account (last 4)', { type: 'tel' })],
 };
 const KINDS = ['cc', 'cas', 'epf', 'insurance', 'loan', 'sub', 'offer', 'bank'];
 
@@ -436,6 +484,7 @@ export function Inbox() {
     ${pending.length > 0 && html`<${Section} title="Needs a look" sub=${`${pending.length} waiting`}><${List}>${pending.map(row)}</${List}></${Section}>`}
     <${Section} title="E-mail">${inClaude ? html`<${ClaudeMail} />` : html`<${OwnMail} />`}</${Section}>
     <${Section} title="Files"><${Drop} onFiles=${onFiles} busy=${busy} /></${Section}>
+    <${Section} title="Bank texts"><${BankTexts} /></${Section}>
     ${done.length > 0 && html`<${Section} title="Done" sub="Tap one to see it or undo it">
       <${List}>${(all ? done : done.slice(0, 25)).map(row)}</${List}>
       ${done.length > 25 && !all && html`<div class="dl"><${Btn} small onClick=${() => setAll(true)}>Show all ${done.length}</${Btn}></div>`}

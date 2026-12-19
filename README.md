@@ -28,6 +28,8 @@ Kosh runs in two ways:
 - **Loans**: EMI schedule, balance, interest left, and what a prepayment would save.
 - **Insurance**: cover, premiums and renewal reminders.
 - **Subscriptions**: renewals from receipts in your mail, plus recurring charges found in card statements.
+- **Bank texts**: card spends, UPI payments, other debits and card bills from your bank's SMS alerts, so this
+  month's spending shows before the statement arrives. On iPhone a Shortcut saves the texts for you.
 - **Reminders**: one calendar file (.ics) with every due date for the next 12 months.
 - **Locked PDFs**: Indian statements are password protected. Add your name, date of birth, PAN and mobile
   once (they stay on the device) and Kosh tries the usual combinations, including card endings mentioned
@@ -117,9 +119,57 @@ Inside Claude, Kosh reads the one Gmail connected to Claude. To include other ma
 forwarding rule in each of them for mail from your banks, card issuers, insurers, CAMS, KFintech and EPFO,
 sending it to that Gmail.
 
+## Bank texts on iPhone (about five minutes)
+
+Kosh cannot read your messages itself, and a Shortcut cannot hand them straight to the Home Screen copy of
+Kosh. So a Shortcut saves each bank text to a file in iCloud Drive, and you open that file in Kosh now and
+then. Kosh adds what is new and skips texts it already has, so open the same file as often as you like.
+
+**Make the automation** (iOS 17 or later), in the **Shortcuts** app:
+
+1. **Automation → +** (or **New Automation**) → **Message**.
+2. Leave **Sender** empty. In **Message Contains**, type `Rs`. Choose **Run Immediately**, and turn off
+   **Notify When Run** if it is there. Tap **Next**, then **New Blank Automation**.
+3. Add the action **Text**, and in it write three lines:
+   - `=== Kosh SMS ===`
+   - the variable **Current Date**. Tap it and set **Date Format** to **ISO 8601**, with the time.
+   - the variable **Shortcut Input**. If your iPhone offers a choice, pick **Content**. If it also offers
+     **Sender**, you can put a line `From: ` followed by **Sender** just above it; Kosh uses it to tell
+     banks apart.
+4. Add the action **Append to Text File**. Set it to append the **Text** from step 3 to the file
+   `kosh-sms.txt` in the **Shortcuts** folder of iCloud Drive, and turn on **Make New Line**.
+5. Tap **Done**. Make the same automation twice more, with **Message Contains** set to `INR` and to
+   `debited`, because banks word their texts differently. A text caught twice is only imported once.
+
+The saved file looks like this (made-up texts):
+
+```text
+=== Kosh SMS ===
+2026-12-18T20:15:40+05:30
+Spent Rs.1,250.00 On HDFC Bank Card 1234 At SWIGGY On 2026-12-18:20:15:33
+=== Kosh SMS ===
+2026-12-18T21:02:10+05:30
+Sent Rs.450.00 From HDFC Bank A/C *5678 To AMIT VERMA On 18/12/26 Ref 600000000001
+```
+
+**Bring the texts into Kosh**: **Inbox → Bank texts → Import texts file**, then **Browse → iCloud Drive →
+Shortcuts → kosh-sms.txt**. Card spends are matched to your cards by their last four digits and show on the
+card under **Since the last bill**, and every spend counts in **Spending** on Home until the statement with
+it is imported. Bill texts add the bill and its due date. **Undo** on the Inbox entry removes what that
+import added. You can also paste one or more texts in **Inbox → Paste text** (put a blank line between texts).
+
+Kosh reads spends, UPI and account debits, ATM withdrawals and card bill alerts. It skips OTPs, offers,
+money coming in, refunds, declined or failed payments, payments that are only scheduled, and texts from
+anyone other than a bank. It keeps only the amount, who was paid, the date and the card or account ending,
+never the text itself. Bank texts carry less than a statement, so the statement PDF is still the full record.
+
+The file holds every text that contains `Rs`, `INR` or `debited`, including any from people you know. It
+stays in your iCloud Drive. To start it afresh, delete `kosh-sms.txt` in the Files app; the Shortcut makes
+a new one with the next text.
+
 ## Privacy
 
-- Statement PDFs are never stored: Kosh keeps only what it reads from them.
+- Statement PDFs are never stored: Kosh keeps only what it reads from them. The same goes for bank texts.
 - PDF unlock details and mail sign-ins stay on the device (`localStorage`), never in the synced data.
 - Self-hosted, nothing leaves your phone except requests to Google, Microsoft, your own mail bridge (if you
   add Yahoo, AOL or iCloud) and (if you tap **Update fund prices**) mfapi.in.

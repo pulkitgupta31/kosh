@@ -2,7 +2,7 @@
 // subscription, offer or bank balance. Matching existing records means re-importing never duplicates.
 import * as store from './store.js';
 import { issuerById, issuerByName, issuerFromText, catalogById } from './data/catalog.js';
-import { today, toDate, inr, fmtDate, sum } from './util.js';
+import { today, toDate, inr, fmtDate, sum, diffDays } from './util.js';
 
 const lc = (s) => String(s || '').trim().toLowerCase();
 const squash = (s) => lc(s).replace(/[^a-z0-9]/g, '');
@@ -39,7 +39,7 @@ function applyCC(r, meta, applied) {
     network: card?.network || (cat ? cat.network.split(' / ')[0] : undefined),
     last4: card?.last4 || r.last4,
     limit: r.creditLimit ?? card?.limit,
-    billDay: dayOf(r.statementDate) ?? card?.billDay,
+    billDay: (r.fromSms && card?.billDay) || (dayOf(r.statementDate) ?? card?.billDay),
     dueDay: dayOf(r.dueDate) ?? card?.dueDay,
     rewardPoints: r.rewardPoints ?? card?.rewardPoints,
   });
@@ -48,11 +48,17 @@ function applyCC(r, meta, applied) {
   applied.push({ col: 'cards', id: card.id, created: !existed });
 
   const statementDate = r.statementDate || meta.date || today();
-  const [st] = upsert('stmts', (s) => s.cardId === card.id && s.statementDate === statementDate, {
+  // A bill alert by SMS gives the due date but rarely the statement date, so it and the statement PDF
+  // (whichever comes first) are the same bill when the due dates match or the dates are a few days apart.
+  const sameBill = (s) => s.statementDate === statementDate || ((s.fromSms || r.fromSms)
+    && ((r.dueDate && s.dueDate === r.dueDate) || Math.abs(diffDays(s.statementDate, statementDate) ?? 99) <= 6));
+  const prev = store.all('stmts').find((s) => s.cardId === card.id && sameBill(s));
+  const keepPdf = r.fromSms && prev && !prev.fromSms; // the PDF's own dates and transactions win
+  const [st] = upsert('stmts', (s) => s.cardId === card.id && sameBill(s), keepPdf ? { totalDue: prev.totalDue ?? r.totalDue, minDue: prev.minDue ?? r.minDue } : {
     cardId: card.id, statementDate, dueDate: r.dueDate, totalDue: r.totalDue, minDue: r.minDue,
     periodFrom: r.periodFrom, periodTo: r.periodTo, creditLimit: r.creditLimit, availableLimit: r.availableLimit,
     rewardPoints: r.rewardPoints, txns: r.txns && r.txns.length ? r.txns : undefined,
-    paid: r.totalDue != null && r.totalDue <= 0 ? true : undefined, source: meta.source, docId: meta.docId,
+    paid: r.totalDue != null && r.totalDue <= 0 ? true : undefined, source: meta.source, docId: meta.docId, fromSms: !!r.fromSms,
   }, applied);
 
   // Payments shown in this statement settle the previous bill.
@@ -158,7 +164,23 @@ function applyBank(r, meta, applied) {
   return `${o.name}: ${inr(r.closing)}`;
 }
 
-const APPLY = { cc: applyCC, cas: applyCAS, epf: applyEPF, insurance: applyInsurance, loan: applyLoan, sub: applySub, offer: applyOffer, bank: applyBank };
+// ---------- one spend from a bank or card alert (SMS) ----------
+function applySpend(r, meta, applied) {
+  let cardId;
+  if (r.via === 'card' && r.last4) {
+    const cards = store.all('cards').filter((c) => c.last4 && String(c.last4).slice(-4) === String(r.last4).slice(-4));
+    const card = cards.find((c) => !r.issuerId || !c.issuerId || c.issuerId === r.issuerId || c.issuerId === 'other') || null;
+    cardId = card?.id;
+  }
+  const [o] = upsert('spends', (x) => x.key === r.key, {
+    key: r.key, date: r.date || meta.date || today(), amount: r.amount, desc: r.desc, cat: r.cat || 'other', cr: false,
+    via: r.via, issuerId: r.issuerId, bank: r.bank, last4: r.last4, cardId, available: r.available, source: meta.source, docId: meta.docId,
+  }, applied);
+  const where = cardId ? `card ••${r.last4}` : r.last4 ? `${r.bank || 'account'} ••${r.last4}` : r.bank || '';
+  return `${inr(o.amount, { dec: true })} at ${o.desc}${where ? ' · ' + where : ''}, ${fmtDate(o.date)}`;
+}
+
+const APPLY = { spend: applySpend, cc: applyCC, cas: applyCAS, epf: applyEPF, insurance: applyInsurance, loan: applyLoan, sub: applySub, offer: applyOffer, bank: applyBank };
 export const canApply = (r) => !!(r && APPLY[r.kind]);
 
 // Returns {summary, applied:[{col, id, created}]}
@@ -184,6 +206,7 @@ export function confident(r) {
   if (r.kind === 'cas') return (r.holdings || []).length > 0;
   if (r.kind === 'epf') return r.fromSms ? r.total != null : (r.employee || 0) + (r.employer || 0) > 0;
   if (r.kind === 'sub') return r.amount != null;
+  if (r.kind === 'spend') return r.amount != null && !!r.key;
   if (r.kind === 'offer') return !!r.value;
   return (r.confidence || 0) >= 0.75;
 }

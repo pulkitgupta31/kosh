@@ -2,7 +2,7 @@
 import { html, useState } from '../h.js';
 import * as store from '../store.js';
 import { Section, Row, List, Badge, Btn, Icon, Empty, Stat, Meter, utilTone, CardArt, Columns, Bars, Chips, toast } from '../ui.js';
-import { openCards, cardInfo, stmtsFor } from '../insights.js';
+import { openCards, cardInfo, stmtsFor, cardSpendsSinceBill } from '../insights.js';
 import { catalogById, SPEND_CATS, cardRate, offersSearchUrl } from '../data/catalog.js';
 import { TXN_CATS } from '../data/categories.js';
 import { openCardForm, openStatementForm, openRatesForm } from '../forms.js';
@@ -72,6 +72,7 @@ export function CardPage({ id }) {
     toast(s.paid ? 'Marked as not paid' : 'Marked as paid', 'good');
   };
   const txns = (st?.txns || []).slice().sort(by((x) => x.date, -1));
+  const since = cardSpendsSinceBill(card.id);
   const stCats = st ? catsOf(st) : [];
   return html`
     <${PageHead} back=${{ href: '#cards', label: 'Cards' }} title=${`${card.issuer} ${card.name}`}
@@ -115,6 +116,12 @@ export function CardPage({ id }) {
         </${Section}>
       </div>
     </div>
+
+    ${since.length > 0 && html`<${Section} title="Since the last bill" sub=${`${inr(sum(since, (x) => x.amount), { dec: true })} from your bank's texts`}>
+      <${List}>${since.slice(0, 30).map((x) => html`<${Row} key=${x.id} icon=${CAT_ICON[x.cat] || 'tag'} title=${x.desc} sub=${`${fmtDate(x.date)} · ${TXN_CATS[x.cat] || 'Other'}`}
+        right=${inr(x.amount, { dec: true })} />`)}</${List}>
+      ${since.length > 30 && html`<p class="muted small">Showing 30 of ${since.length}.</p>`}
+    </${Section}>`}
 
     ${stmts.length > 0 && html`<${Section} title="Bills">
       <div class="panel">

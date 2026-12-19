@@ -5,6 +5,7 @@ import { parseCC } from './cc.js';
 import { parseCAS } from './cas.js';
 import { parseEPF, parseEPFSms } from './epf.js';
 import { parseInsurance, parseLoan, parseSubscription, parseOffer, parseBank } from './misc.js';
+import { parseBankSms } from './sms.js';
 
 export function parseLines(lines, meta = {}) {
   const text = lines.join('\n');
@@ -33,6 +34,11 @@ export async function parsePdf(bytes, passwords, meta = {}) {
 export function parseText(text, meta = {}) {
   const sms = parseEPFSms(text);
   if (sms) return sms;
+  // A bank or card alert (spend, UPI payment, card bill), unless the person said what the text is.
+  if (!meta.kind || meta.kind === 'unknown' || meta.kind === 'spend') {
+    const alert = parseBankSms(text, { date: meta.date, from: meta.from });
+    if (alert) return alert;
+  }
   const lines = String(text).split(/\r?\n/);
   const r = parseLines(lines, meta);
   if (r.kind !== 'unknown') return r;
