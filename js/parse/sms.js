@@ -177,6 +177,14 @@ function onAccount(t, last4) {
   return (!!m && (m[1] || m[2]).endsWith(last4)) || groupedEnding(t) === last4;
 }
 
+// The bank's reference for the payment (UPI ref, RRN, UTR, IMPS/NEFT ref): the same payment's text and alert
+// e-mail carry the same one, and two payments never do.
+export function refOf(t) {
+  const m = String(t || '').match(/\b(?:upi\s*(?:ref(?:erence)?)?|ref(?:erence)?(?:no)?|rrn|utr|imps|neft|txn\s*id)\b(?:\s*(?:no|number|id)\b)?\.?(?:\s+is)?\s*[:#\-/]?\s*(\d{10,22})\b/i)
+    || String(t || '').match(/\bupi\/(?:p2[ma]\/)?(\d{10,22})\b/i);
+  return m ? m[1] : undefined;
+}
+
 // The date the bank wrote in the text, if it is a sensible one; else the date the phone got it.
 function txnDate(t, fallback) {
   const cleaned = t.replace(/(\d{1,2})(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(\d{2,4})\b/gi, '$1 $2 $3');
@@ -221,7 +229,7 @@ function merchantOf(t, raw) {
   const lines = String(raw || '').split(/\n/).map((s) => s.trim()).filter(Boolean);
   if (lines.length >= 3) {
     for (const ln of lines) {
-      if (/^[A-Za-z0-9][A-Za-z0-9 &*.'_-]{2,40}$/.test(ln) && !/\d{2}[-/:]\d{2}|limit|\bbal\b|inr|rs\.?\s*\d|card|a\/c|\bist$|debited|spent|sent|not you/i.test(ln)) {
+      if (/^[A-Za-z0-9][A-Za-z0-9 &*.'_-]{2,40}$/.test(ln) && !/\d{2}[-/:]\d{2}|limit|\bbal\b|inr|rs\.?\s*\d|card|a\/c|\bist$|debited|spent|sent|not you|\bbank\b/i.test(ln)) {
         const c = cleanMerchant(ln);
         if (c) return c;
       }
@@ -273,7 +281,7 @@ function parseSpend(t, { date, issuer, raw }) {
   return {
     kind: 'spend', fromSms: true, key: smsKey(raw || t), date: txnDate(t, date), amount, desc, cat, via, upi: via === 'card' && isUpi(t) ? true : undefined,
     issuerId: issuer?.id || null, bank: issuer?.name || null, last4, acct: via !== 'card' && onAccount(t, last4) ? true : undefined,
-    available: balM ? num(balM[1]) : null, balance: balance ?? undefined, confidence: merchant ? 0.9 : 0.8,
+    available: balM ? num(balM[1]) : null, balance: balance ?? undefined, ref: refOf(t), confidence: merchant ? 0.9 : 0.8,
   };
 }
 
@@ -312,7 +320,7 @@ function parseCredit(t, { date, issuer, raw }) {
   return {
     kind: 'credit', fromSms: true, key: smsKey(raw || t), date: txnDate(t, date), amount, desc: payer || 'Money in', cat: 'income',
     via: isUpi(t) ? 'upi' : 'account', issuerId: issuer?.id || null, bank: issuer?.name || null, last4, acct: onAccount(t, last4) || undefined,
-    balance: balanceOf(t) ?? undefined, confidence: payer ? 0.9 : 0.8,
+    balance: balanceOf(t) ?? undefined, ref: refOf(t), confidence: payer ? 0.9 : 0.8,
   };
 }
 

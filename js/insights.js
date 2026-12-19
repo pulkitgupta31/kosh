@@ -91,20 +91,32 @@ function coveredTill() {
   }
   return m;
 }
+// The saved card a card spend was made on: same ending, and the same bank where both say.
+export function matchCard(issuerId, last4) {
+  if (!last4) return null;
+  const cards = store.all('cards').filter((c) => c.last4 && String(c.last4).slice(-4) === String(last4).slice(-4));
+  return cards.find((c) => !issuerId || !c.issuerId || c.issuerId === issuerId || c.issuerId === 'other') || null;
+}
+// A card spend saved before its card was added has no card yet: find it now, so the card's statement covers it.
+const cardOf = (x) => x.cardId || (x.via === 'card' && x.last4 ? matchCard(x.issuerId, x.last4)?.id : undefined);
+
+// Every transaction once: card statement lines, plus spends and money-in from texts and alert e-mails that no
+// imported statement covers yet. The same spend as a text and as an alert e-mail is saved once (see ingest).
 export function txnsAll() {
   const out = [];
   for (const s of store.all('stmts')) for (const x of s.txns || []) if (x && x.date) out.push({ ...x, cardId: s.cardId, stmtId: s.id });
   const till = coveredTill();
   for (const x of store.all('spends')) {
-    if (!x.date || (x.cardId && till.has(x.cardId) && x.date <= till.get(x.cardId))) continue;
-    out.push({ ...x, fromSms: true });
+    const cardId = cardOf(x);
+    if (!x.date || (cardId && till.has(cardId) && x.date <= till.get(cardId))) continue;
+    out.push({ ...x, cardId, fromSms: true });
   }
   return out;
 }
 // Spends on a card that bank texts reported after its last imported statement.
 export function cardSpendsSinceBill(cardId) {
   const till = coveredTill().get(cardId);
-  return store.all('spends').filter((x) => x.cardId === cardId && x.date && (!till || x.date > till)).sort(by((x) => x.date, -1));
+  return store.all('spends').filter((x) => cardOf(x) === cardId && x.date && (!till || x.date > till)).sort(by((x) => x.date, -1));
 }
 const spendValue = (x) => (NOT_SPEND.has(x.cat) ? 0 : x.cr ? -x.amount : x.amount);
 
