@@ -121,4 +121,47 @@ pdf("loan_home.pdf", [
     [(40, "Principal Outstanding: Rs. 41,23,456.78"), (330, "Next EMI Due Date: 05/01/2026")],
     [(40, "First EMI Date: 05/04/2022")],
 ])
+# ICICI-style savings account "Statement of Transactions" (no password): one amount per row in a Withdrawal
+# or Deposit column, a short name above each row and the UPI remark wrapped below it, a page break, and a
+# legend at the end that mentions loans and cards.
+W, D, B = 395, 462, 530
+def txn(no, date, amt, bal, col):
+    return [(40, str(no)), (70, date), (W if col == "w" else D, amt), (B, bal)]
+pdf("bank_icici.pdf", [
+    ("H", (90, "Statement of Transactions in Account no. 000101234567 in INR for the period December 1, 2026 - December 19, 2026")),
+    [(40, "DEMO USER"), (360, "Your Base Branch: ICICI BANK LIMITED,")],
+    [(40, "1, SAMPLE ROAD, MUMBAI"), (360, "SAMPLE BRANCH, MUMBAI, MH, IN")],
+    [(70, "Transaction"), (W, "Withdrawal"), (D, "Deposit"), (B, "Balance")],
+    [(40, "S No."), (120, "Cheque Number"), (200, "Transaction Remarks")],
+    [(70, "Date"), (W, "Amount (INR)"), (D, "Amount (INR)"), (B, "(INR)")],
+    [(200, "RAVI KUMAR")],
+    txn(1, "01.12.2026", "5000.00", "15000.00", "d"),
+    [(200, "UPI/RAVI KUMAR/XXvi@okaxis/UPI/AXIS")],
+    [(200, "BANK/600000000701/AXIabc123def456")],
+    [(200, "7890ab")],
+    [(200, "TEA SHOP")],
+    txn(2, "03.12.2026", "250.00", "14750.00", "w"),
+    [(200, "UPI/TEA SHOP/XXop@ybl/Send Money/Kotak")],
+    [(200, "Mahi/600000000702/AXB1A2B3C4D5E6F")],
+    [(200, "Internet b")],
+    txn(3, "05.12.2026", "12000.00", "2750.00", "w"),
+    [(200, "BIL/INFT/FL00000001/Personal Loan XX00001 EMI")],
+    "PAGE",
+    [(540, "2")],
+    [(70, "Transaction"), (W, "Withdrawal"), (D, "Deposit"), (B, "Balance")],
+    [(40, "S No."), (120, "Cheque Number"), (200, "Transaction Remarks")],
+    [(70, "Date"), (W, "Amount (INR)"), (D, "Amount (INR)"), (B, "(INR)")],
+    [(200, "ACME PVT L")],
+    txn(4, "10.12.2026", "30000.00", "32750.00", "d"),
+    [(200, "NEFT-ACME0001-ACME PVT LTD-SALARY")],
+    [(200, "DEMO USER")],
+    txn(5, "19.12.2026", "100.00", "32650.00", "w"),
+    [(200, "UPI/DEMO USER/XX48@goaxb/Send")],
+    [(200, "Money/HSBC/600000000705/AXB9F8E7D6C5B4A")],
+    [(40, "Sincerly,")],
+    [(40, "Team ICICI Bank")],
+    [(40, "Legends for transactions in your Account Statement")],
+    [(40, "LNPY - Linked loan payment"), (300, "VPS/IPS - Debit card transaction")],
+    [(40, "PAVC - Pay any Visa credit card"), (300, "IMPS - Immediate Payment Service")],
+])
 print("fixtures written")

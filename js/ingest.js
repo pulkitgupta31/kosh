@@ -4,6 +4,7 @@ import * as store from './store.js';
 import { issuerById, issuerByName, issuerFromText, catalogById } from './data/catalog.js';
 import { today, toDate, inr, fmtDate, sum, diffDays } from './util.js';
 import { matchCard } from './insights.js';
+import { smsKey } from './parse/sms.js';
 
 const lc = (s) => String(s || '').trim().toLowerCase();
 const squash = (s) => lc(s).replace(/[^a-z0-9]/g, '');
@@ -277,14 +278,42 @@ function applyBank(r, meta, applied) {
     || store.all('holdings').find((h) => h.kind === 'bank' && lc(h.bank) === lc(r.bank) && (h.account || null) === (r.account || null));
   // A text newer than the statement already has a later balance: keep it.
   const newer = cur && cur.asOf && cur.asOf > asOf && cur.value != null;
+  // The statement shows more of the number than a text ("XX791"): keep the longer ending, and rename an
+  // account Kosh named itself.
+  const longer = cur && r.account && digits(r.account).length > digits(cur.account).length && sameEnding(cur.account, r.account);
+  const account = longer ? r.account : cur?.account || r.account;
+  const autoName = cur && cur.source === 'sms' && cur.name === accountLabel(cur.bank, cur.account);
   const fields = clean({
-    kind: 'bank', name: cur?.name || `${r.bank || 'Bank'} savings${r.account ? ' ••' + r.account : ''}`, bank: cur?.bank || r.bank,
-    account: cur?.account || r.account, value: newer ? cur.value : r.closing, asOf: newer ? cur.asOf : asOf,
+    kind: 'bank', name: cur && !(longer && autoName) ? cur.name : accountLabel(cur?.bank || r.bank, account), bank: cur?.bank || r.bank,
+    account, value: newer ? cur.value : r.closing, asOf: newer ? cur.asOf : asOf,
     balFrom: newer ? cur.balFrom : 'statement', source: cur?.source || 'statement',
   });
   const o = cur ? store.put('holdings', { ...cur, ...fields }) : store.put('holdings', fields);
-  applied.push(cur ? { col: 'holdings', id: o.id, created: false, prev: { value: cur.value, asOf: cur.asOf, balFrom: cur.balFrom } } : { col: 'holdings', id: o.id, created: true });
-  return `${o.name}: ${inr(r.closing)}${newer ? ` (a bank text from ${fmtDate(cur.asOf)} is newer, so its ${inr(cur.value)} stays)` : ''}`;
+  applied.push(cur ? { col: 'holdings', id: o.id, created: false, prev: { value: cur.value, asOf: cur.asOf, balFrom: cur.balFrom, account: cur.account, name: cur.name } } : { col: 'holdings', id: o.id, created: true });
+  const rows = statementRows(r, o, meta, applied);
+  return `${o.name}: ${inr(r.closing)}${newer ? ` (a bank text from ${fmtDate(cur.asOf)} is newer, so its ${inr(cur.value)} stays)` : ''}${rows}`;
+}
+
+// The statement's transactions go into the account like texts do, but they never move its balance (the
+// statement's own balance is set above). A row that a text or alert e-mail already brought in is that same
+// payment, matched as findTwin says, so it is counted once; importing the same statement again adds nothing.
+function statementRows(r, acc, meta, applied) {
+  if (!r.txns?.length) return '';
+  const k = bankKey(acc.bank);
+  let added = 0, same = 0;
+  const sm = { ...meta, source: 'statement' };
+  for (const x of r.txns) {
+    const row = {
+      key: 'st' + smsKey(`${k}|${acc.account}|${x.date}|${x.cr ? 'in' : 'out'}|${x.amount}|${x.balance}|${x.ref || ''}`),
+      date: x.date, amount: x.amount, desc: x.desc, cat: x.cat, cr: !!x.cr, via: x.via, bank: acc.bank, last4: acc.account, ref: x.ref,
+    };
+    if (store.all('spends').some((y) => y.key === row.key || (y.twinKeys || []).includes(row.key))) { same++; continue; }
+    const twin = findTwin(row, row.date, sm, row.cr);
+    if (twin) { mergeTwin(twin, row, sm, applied); same++; continue; }
+    upsert('spends', (y) => y.key === row.key, { ...row, source: 'statement', docId: meta.docId }, applied);
+    added++;
+  }
+  return `; ${added} transaction${added === 1 ? '' : 's'} added${same ? `, ${same} already saved` : ''}`;
 }
 
 const accName = (r) => (r.last4 ? `${r.bank || 'account'} ••${r.last4}` : r.bank || '');
@@ -303,7 +332,11 @@ function endingsFit(a, b) {
   if (!a || !b) return true;
   return sameEnding(a, b);
 }
+// A record that already took this text, e-mail or statement row in (its key is kept on the record it joined).
+const joined = (key) => (key ? store.all('spends').find((x) => (x.twinKeys || []).includes(key)) : null);
 function findTwin(r, date, meta, cr) {
+  const done = joined(r.key);
+  if (done) return done;
   if (!meta.source) return null;
   const k = bankKey(r.bank);
   const fit = store.all('spends').filter((x) => !!x.cr === cr && x.key !== r.key && x.source && x.source !== meta.source
@@ -320,8 +353,11 @@ function findTwin(r, date, meta, cr) {
 // Keep one record, with the most each source told: a payee's name over "UPI payment", the longer ending,
 // the bank, the reference. Undo puts the record back as it was.
 function mergeTwin(twin, r, meta, applied) {
-  const part = { twinFrom: [...(twin.twinFrom || []), meta.source] };
+  if ((twin.twinKeys || []).includes(r.key)) return twin; // the same one again: nothing new
+  const part = { twinFrom: [...new Set([...(twin.twinFrom || []), meta.source])], twinKeys: r.key ? [...(twin.twinKeys || []), r.key] : twin.twinKeys };
   if (generic(twin.desc) && !generic(r.desc)) { part.desc = r.desc; if (!twin.cr && twin.cat !== 'transfer' && r.cat) part.cat = r.cat; }
+  // A statement cuts names short ("RAVI KUMA"): the full name from a text or e-mail wins.
+  else if (!generic(r.desc) && squash(r.desc).length > squash(twin.desc).length && squash(r.desc).startsWith(squash(twin.desc))) part.desc = r.desc;
   if (r.last4 && (!twin.last4 || (digits(r.last4).length > digits(twin.last4).length && sameEnding(twin.last4, r.last4)))) part.last4 = r.last4;
   if (!twin.bank && r.bank) { part.bank = r.bank; part.issuerId = r.issuerId; }
   if (!twin.ref && r.ref) part.ref = r.ref;
@@ -417,9 +453,9 @@ export function applyParsed(r, meta = {}) {
   if (!canApply(r)) throw new Error('Nothing to save from this document');
   const applied = [];
   let summary = APPLY[r.kind](r, meta, applied);
-  if (r.kind === 'spend' || r.kind === 'credit') {
+  if (r.kind === 'spend' || r.kind === 'credit' || (r.kind === 'bank' && r.txns?.length)) {
     pairTransfers();
-    if (applied.some((a) => a.col === 'spends' && store.get('spends', a.id)?.transferWith)) summary += ' (a transfer between your own accounts)';
+    if (r.kind !== 'bank' && applied.some((a) => a.col === 'spends' && store.get('spends', a.id)?.transferWith)) summary += ' (a transfer between your own accounts)';
   }
   return { summary, applied };
 }

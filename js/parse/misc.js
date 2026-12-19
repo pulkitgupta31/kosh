@@ -1,4 +1,5 @@
 // Insurance policies, loans, subscription receipts, bank offers and bank account statements.
+import { bankTxns } from './bankstmt.js';
 import { valueAfter, parseDate, allDates, amounts, norm, bigAmount, cardLast4 } from './text.js';
 import { insurerFrom, subMerchant } from '../data/categories.js';
 import { issuerFromText } from '../data/catalog.js';
@@ -109,19 +110,31 @@ export function parseOffer(body, meta = {}) {
   return { kind: 'offer', issuer: issuer?.name || null, title: title || val || 'Card offer', value: val, validTill, category: cat, confidence: val ? 0.8 : 0.5 };
 }
 
-// ---------- bank account statement: closing balance ----------
+// ---------- bank account statement: balance and transactions ----------
+// The bank is read from the statement's own top and bottom, not from the transactions (a UPI remark names the
+// other person's bank). Only the account number's last four digits are kept.
 export function parseBank(lines, meta = {}) {
   const text = lines.join('\n');
-  const bank = issuerFromText(text, meta.from || '');
+  const edges = [...lines.slice(0, 15), ...lines.slice(-40)].join('\n');
+  const bank = issuerFromText(edges, meta.from || '') || issuerFromText(text, meta.from || '');
   const acc = (text.match(/(?:a\/c|account)\s*(?:no|number)\.?\s*[:\-]?\s*([X*\dx]{6,})/i) || [])[1] || cardLast4(text);
-  const closing = valueAfter(lines, /closing\s*balance|balance\s*as\s*on|available\s*balance|ledger\s*balance/i, 'amount');
-  const opening = valueAfter(lines, /opening\s*balance/i, 'amount');
+  let closing = valueAfter(lines, /closing\s*balance|balance\s*as\s*on|available\s*balance|ledger\s*balance/i, 'amount');
+  let opening = valueAfter(lines, /opening\s*balance/i, 'amount');
   let periodTo = null;
   for (const ln of lines) {
-    if (/statement\s*(period|from)|period\s*:|from\s*.*\bto\b/i.test(ln)) {
+    if (/statement\s*(period|from)|period\s*:|for the period|from\s*.*\bto\b/i.test(ln)) {
       const ds = allDates(ln);
       if (ds.length >= 2) { periodTo = ds[1].d; break; }
     }
   }
-  return { kind: 'bank', bank: bank?.name || null, account: String(acc || '').slice(-4), closing, opening, asOf: periodTo || meta.date || null, confidence: closing != null ? 0.8 : 0.2 };
+  const t = bankTxns(lines, meta.cells);
+  if (t) {
+    if (closing == null) closing = t.closing;
+    if (opening == null) opening = t.opening;
+  }
+  const account = String(acc || '').replace(/[^\dx*]/gi, '').slice(-4);
+  return {
+    kind: 'bank', bank: bank?.name || null, account, closing, opening, asOf: periodTo || t?.to || meta.date || null,
+    txns: t ? t.txns : undefined, confidence: closing != null ? (t ? 0.85 : 0.8) : 0.2,
+  };
 }

@@ -42,9 +42,12 @@ test('a bank text and the alert e-mail for the same payment are one spend, keepi
   assert.deepEqual([bank('765').value, bank('765').balFrom], [9750, 'text']);
   assert.equal(accountTxns(bank('765').id).length, 1);
   assert.equal(spendByMonth(1, DAY)[0].value, 250);
+  // The same e-mail read again (a second mail sync) changes nothing.
+  email(ICICI_MAIL);
+  assert.equal(spends().length, 1);
   // Undoing the e-mail puts the spend back as the text had it.
   undoApplied(res.applied);
-  assert.deepEqual([spends()[0].last4, spends()[0].twinFrom], ['765', undefined]);
+  assert.deepEqual([spends()[0].last4, spends()[0].twinFrom, spends()[0].twinKeys], ['765', undefined, undefined]);
 });
 
 test('the e-mail first and the text later is still one spend, and the payee name from the text replaces a plain one', async () => {

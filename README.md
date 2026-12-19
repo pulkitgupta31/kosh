@@ -216,6 +216,12 @@ every money-in and money-out Kosh has for it, month by month, and tap a transact
 only replaces a balance that is older than the statement, and **Undo** on an import removes the accounts it
 added and puts the balances back as they were.
 
+**Bank account statements.** Upload a savings account statement or transaction history PDF (ICICI's
+"Statement of Transactions" is read today; statements laid out like it, with Withdrawal, Deposit and Balance
+columns, should read too) in **Inbox**. Kosh sets the account's balance from it and adds each transaction to the
+account, so its page on **Money → Bank accounts** shows the whole month. Whether a row is money out or in comes
+from the balance after it. Importing the same statement again adds nothing.
+
 **Each payment counted once.** The same payment often reaches Kosh more than once: as a bank text, as the
 bank's alert e-mail, and for a card, as a line in the card's statement. A text and an alert e-mail are one
 payment when they agree on money in or out, the amount, the day (one day apart at most), the account or card
@@ -223,8 +229,8 @@ ending, the bank, and the bank's reference number where both show one. Kosh keep
 both (the payee's name, the longer ending, a balance only the e-mail gave). Two texts are never merged, and each
 record takes one e-mail at most, so two real payments of the same amount on one day stay two. Card spends from
 texts and e-mails stop counting once the card's statement covering their date is imported, also when the card
-was added after the text came in. Bank account statements only update the balance, so they never add
-transactions twice.
+was added after the text came in. A bank account statement's transactions are matched the same way, so a
+payment already saved from a text or e-mail is counted once.
 
 **Transfers between your own accounts.** Money going out of one of your accounts and the same amount coming
 into another of yours within a day is marked as a transfer: neither counts in **Spending**. Both texts reached

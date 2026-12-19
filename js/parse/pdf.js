@@ -38,8 +38,10 @@ export async function openPdf(bytes, passwords = []) {
 }
 
 // Rebuild visual lines: group items by baseline, order by x, mark wide gaps with two spaces.
-export async function pdfLines(doc, { maxPages = 40 } = {}) {
-  const lines = [];
+// → lines of text, top to bottom; with cells: true, {lines, cells}, where cells[i] holds line i's pieces and
+// where each starts across the page (a bank statement's columns).
+export async function pdfLines(doc, { maxPages = 40, cells: withCells = false } = {}) {
+  const lines = [], cells = [];
   const n = Math.min(doc.numPages, maxPages);
   for (let p = 1; p <= n; p++) {
     const page = await doc.getPage(p);
@@ -67,18 +69,18 @@ export async function pdfLines(doc, { maxPages = 40 } = {}) {
         end = it.x + it.w;
       }
       const t = s.replace(/[ \t]+$/g, '');
-      if (t.trim()) lines.push(t);
+      if (t.trim()) { lines.push(t); cells.push(r.items.map((it) => ({ x: Math.round(it.x), s: it.s }))); }
     }
     page.cleanup?.();
   }
-  return lines;
+  return withCells ? { lines, cells } : lines;
 }
 
 export async function readPdf(bytes, passwords = [], opts) {
   const { doc, password, tried } = await openPdf(bytes, passwords);
   try {
-    const lines = await pdfLines(doc, opts);
-    return { lines, text: lines.join('\n'), pages: doc.numPages, password, tried };
+    const { lines, cells } = await pdfLines(doc, { ...opts, cells: true });
+    return { lines, cells, text: lines.join('\n'), pages: doc.numPages, password, tried };
   } finally {
     try { await doc.destroy(); } catch {}
   }

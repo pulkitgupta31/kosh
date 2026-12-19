@@ -21,6 +21,9 @@ export function detectKind({ text = '', subject = '', from = '', filename = '' }
   if (/loan account|\bemi\b|outstanding principal|principal outstanding|repayment schedule|rate of interest/.test(t)) s.loan += 3;
   if (/home loan|car loan|personal loan|education loan/.test(t)) s.loan += 1;
   if (/savings account|current account|account statement|statement of account/.test(t) && /opening balance|closing balance/.test(t)) s.bank += 3;
+  // A bank account's transaction history: its columns say so, whatever its legend lists (loan EMIs, cards).
+  if (/statement of transactions|transaction history|account statement|statement of account/.test(t) && /withdrawal|debit/.test(t) && /deposit|credit/.test(t) && /balance/.test(t)) s.bank += 4;
+  if (/withdrawal\s*(?:amt|amount)|deposit\s*(?:amt|amount)|transaction remarks|value date/.test(t)) s.bank += 2;
   if (s.cc >= 3 && /credit card/.test(t)) s.bank -= 2;
   if (/\bloan\b/.test(t) && s.loan >= 3) s.bank -= 1;
   let best = 'unknown', score = 2;
