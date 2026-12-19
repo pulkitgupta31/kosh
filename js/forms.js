@@ -178,11 +178,40 @@ export function openSubForm(s = null, preset = null) {
 const isUnits = (v) => v.kind === 'mf' || v.kind === 'stock';
 const isFd = (v) => v.kind === 'fd';
 const isValue = (v) => !isUnits(v) && !isFd(v);
+// A bank account (savings or current): kept apart from investments, on Money → Bank accounts.
+export function openBankForm(h = null) {
+  openSheet((close) => html`<${FormView} id=${'bank-' + (h?.id || 'new')} title=${h ? 'Edit bank account' : 'Add a bank account'} close=${close}
+    initial=${h || { kind: 'bank' }}
+    fields=${[
+      { k: 'bank', label: 'Bank', required: true, half: true, placeholder: 'e.g. HDFC Bank' },
+      { k: 'account', label: 'Account number (last 4)', type: 'tel', half: true, hint: 'Bank texts with this ending keep the balance up to date' },
+      { k: 'name', label: 'Name', half: true, placeholder: 'e.g. Salary account', hint: 'Leave empty to use the bank and ending' },
+      { k: 'value', label: 'Balance', type: 'money', half: true },
+      { k: 'asOf', label: 'Balance as of', type: 'date', half: true },
+      { k: 'notes', label: 'Notes', type: 'textarea', rows: 2 },
+    ]}
+    onSave=${(v) => {
+      // Only the last digits are kept, whatever was typed.
+      const account = String(v.account || '').replace(/\D/g, '').slice(-4) || undefined;
+      const o = { ...h, ...v, kind: 'bank', account, source: h?.source || 'manual' };
+      if (!String(v.name || '').trim()) o.name = `${v.bank || 'Bank account'}${account ? ' ••' + account : ''}`;
+      const hasValue = o.value != null && o.value !== '';
+      if (hasValue && !o.asOf) o.asOf = today();
+      // A balance typed by hand is the newest one until the next bank text.
+      if (hasValue && (v.value !== h?.value || v.asOf !== h?.asOf)) o.balFrom = 'manual';
+      store.put('holdings', o);
+      toast(h ? 'Saved' : 'Bank account added', 'good');
+    }}
+    onDelete=${h && del('Delete this bank account?', 'Its transactions stay in Spending. A new bank text for it adds it again.', () => { store.del('holdings', h.id); if (location.hash === '#bank-' + h.id) location.hash = '#money'; })}
+  />`);
+}
+
 export function openHoldingForm(h = null, preset = {}) {
+  if (h?.kind === 'bank' || preset.kind === 'bank') return openBankForm(h);
   openSheet((close) => html`<${FormView} id=${'hold-' + (h?.id || 'new')} title=${h ? 'Edit investment' : 'Add an investment'} close=${close}
     initial=${h || { kind: 'fd', ...preset }}
     fields=${[
-      { k: 'kind', label: 'Type', type: 'select', required: true, half: true, options: HOLDING_KINDS },
+      { k: 'kind', label: 'Type', type: 'select', required: true, half: true, options: HOLDING_KINDS.filter((k) => k.value !== 'bank') },
       { k: 'name', label: 'Name', required: true, half: true, placeholder: 'e.g. SBI fixed deposit' },
       { k: 'units', label: 'Units or shares', type: 'number', half: true, show: isUnits },
       { k: 'nav', label: 'Price per unit', type: 'money', half: true, show: isUnits },

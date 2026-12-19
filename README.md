@@ -210,8 +210,9 @@ known yet**, and you can tap it to type the balance. After that, every text for 
 to date: the balance the bank writes in the text wins, and a text without one adds or takes off its amount. One
 account shown with different masks (`XX765`, `XX0765`) is listed once. Card spends, debit card spends, ATM
 withdrawals and endings of your saved cards never add a bank account. Texts saved before this added their
-accounts once, the first time Kosh opened after the update. You can still add an account yourself in
-**Money → Investments → Add** (type **Savings account**) with the bank and the last four digits. A statement PDF
+accounts once, the first time Kosh opened after the update. Bank accounts are kept apart from investments:
+add one yourself with **Money → Bank accounts → Add** (bank and the last four digits). Tap an account to see
+every money-in and money-out Kosh has for it, month by month, and tap a transaction for its details. A statement PDF
 only replaces a balance that is older than the statement, and **Undo** on an import removes the accounts it
 added and puts the balances back as they were.
 

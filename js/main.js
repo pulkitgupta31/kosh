@@ -11,6 +11,7 @@ import { Home } from './pages/home.js';
 import { Cards, CardPage } from './pages/cards.js';
 import { Offers } from './pages/offers.js';
 import { Money } from './pages/money.js';
+import { BankPage } from './pages/bank.js';
 import { Invest } from './pages/invest.js';
 import { Epf } from './pages/epf.js';
 import { Loans, LoanPage } from './pages/loans.js';
@@ -19,26 +20,26 @@ import { Subs } from './pages/subs.js';
 import { Inbox } from './pages/inbox.js';
 import { Prefs } from './pages/prefs.js';
 
-const PAGES = { home: Home, cards: Cards, card: CardPage, offers: Offers, money: Money, invest: Invest, epf: Epf, loans: Loans, loan: LoanPage, insurance: Insurance, subs: Subs, inbox: Inbox, prefs: Prefs };
+const PAGES = { home: Home, cards: Cards, card: CardPage, offers: Offers, money: Money, bank: BankPage, invest: Invest, epf: Epf, loans: Loans, loan: LoanPage, insurance: Insurance, subs: Subs, inbox: Inbox, prefs: Prefs };
 const TABS = [
   { id: 'home', label: 'Home', icon: 'home' },
   { id: 'cards', label: 'Cards', icon: 'card', also: ['card'] },
   { id: 'offers', label: 'Offers', icon: 'tag' },
-  { id: 'money', label: 'Money', icon: 'wallet', also: ['invest', 'epf', 'loans', 'loan', 'insurance', 'subs'] },
+  { id: 'money', label: 'Money', icon: 'wallet', also: ['bank', 'invest', 'epf', 'loans', 'loan', 'insurance', 'subs'] },
   { id: 'inbox', label: 'Inbox', icon: 'inbox' },
 ];
 const SIDE = [
   { id: 'home', label: 'Home', icon: 'home' }, { id: 'cards', label: 'Cards', icon: 'card', also: ['card'] }, { id: 'offers', label: 'Card offers', icon: 'tag' },
-  { id: 'money', label: 'Net worth', icon: 'wallet' }, { id: 'invest', label: 'Investments', icon: 'trend' }, { id: 'epf', label: 'EPF', icon: 'landmark' },
+  { id: 'money', label: 'Net worth', icon: 'wallet', also: ['bank'] }, { id: 'invest', label: 'Investments', icon: 'trend' }, { id: 'epf', label: 'EPF', icon: 'landmark' },
   { id: 'loans', label: 'Loans', icon: 'building', also: ['loan'] }, { id: 'insurance', label: 'Insurance', icon: 'shield' }, { id: 'subs', label: 'Subscriptions', icon: 'repeat' },
   { id: 'inbox', label: 'Inbox', icon: 'inbox' },
 ];
 
 export function parseRoute(hash) {
   const h = String(hash || '').replace(/^#/, '');
-  const m = h.match(/^(card|loan)-([a-z0-9]+)$/i);
+  const m = h.match(/^(card|loan|bank)-([a-z0-9]+)$/i);
   if (m) return { page: m[1], id: m[2] };
-  return { page: PAGES[h] && h !== 'card' && h !== 'loan' ? h : 'home' };
+  return { page: PAGES[h] && h !== 'card' && h !== 'loan' && h !== 'bank' ? h : 'home' };
 }
 const isOn = (item, page) => item.id === page || (item.also || []).includes(page);
 const needsReview = () => store.all('docs').filter((d) => d.status === 'review' || d.status === 'locked').length;

@@ -208,6 +208,15 @@ function moreAbout(acc, r) {
   return part;
 }
 
+// The money in and out of one bank account that Kosh has from texts and alert e-mails, newest first. A
+// transaction belongs to the account that findBankAccount picks for it, so a text that fits two accounts is
+// shown under neither. Card spends are the card's, not the account's.
+export function accountTxns(accId) {
+  // Same day: the one saved last first (texts are saved in the order they arrived).
+  return store.all('spends').map((x, i) => [x, i]).filter(([x]) => x.last4 && !x.cardId && x.via !== 'card' && findBankAccount(x.bank, x.last4)?.id === accId)
+    .sort(([a, i], [b, j]) => (b.date || '').localeCompare(a.date || '') || j - i).map(([x]) => x);
+}
+
 // A text moved money in or out of an account, or showed its balance: bring the account's balance up to date.
 // The balance the bank wrote in the text wins. Without one, the amount is added or taken off, but only when
 // the balance Kosh has is from before the text (a statement or a typed balance of the same day may already
