@@ -158,6 +158,13 @@ function last4Of(t) {
   return null;
 }
 
+// Does the ending in the text belong to a bank account ("A/c XX1234", "Acct XX765", "AC X3344") rather than a card?
+function onAccount(t, last4) {
+  if (!last4) return false;
+  const m = t.match(/\b(?:a\/c|a\/cx|acct|ac|account)\b\s*(?:no\.?|number)?\s*(?:ending|ends)?\s*(?:with|in)?\s*[:\-]?\s*[x*•#]*\s*(\d{3,6})\b|a\/c\s*[x*•#]*\s*(\d{3,6})\b/i);
+  return !!m && (m[1] || m[2]).endsWith(last4);
+}
+
 // The date the bank wrote in the text, if it is a sensible one; else the date the phone got it.
 function txnDate(t, fallback) {
   const cleaned = t.replace(/(\d{1,2})(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(\d{2,4})\b/gi, '$1 $2 $3');
@@ -249,10 +256,11 @@ function parseSpend(t, { date, issuer, raw }) {
   // A UPI or account payment to a person or shop is spending, not a transfer between your own accounts.
   if (cat === 'transfer' && merchant) cat = 'other';
   const balance = via === 'card' ? null : balanceOf(t);
+  const last4 = last4Of(t);
   const balM = t.match(/(?:avl\.?|avbl\.?|available)\s*(?:bal(?:ance)?|lmt|limit|credit limit)\s*(?:is|:|-)?\s*(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i);
   return {
     kind: 'spend', fromSms: true, key: smsKey(raw || t), date: txnDate(t, date), amount, desc, cat, via, upi: via === 'card' && isUpi(t) ? true : undefined,
-    issuerId: issuer?.id || null, bank: issuer?.name || null, last4: last4Of(t),
+    issuerId: issuer?.id || null, bank: issuer?.name || null, last4, acct: via !== 'card' && onAccount(t, last4) ? true : undefined,
     available: balM ? num(balM[1]) : null, balance: balance ?? undefined, confidence: merchant ? 0.9 : 0.8,
   };
 }
@@ -291,7 +299,7 @@ function parseCredit(t, { date, issuer, raw }) {
   const payer = payerOf(t);
   return {
     kind: 'credit', fromSms: true, key: smsKey(raw || t), date: txnDate(t, date), amount, desc: payer || 'Money in', cat: 'income',
-    via: isUpi(t) ? 'upi' : 'account', issuerId: issuer?.id || null, bank: issuer?.name || null, last4,
+    via: isUpi(t) ? 'upi' : 'account', issuerId: issuer?.id || null, bank: issuer?.name || null, last4, acct: onAccount(t, last4) || undefined,
     balance: balanceOf(t) ?? undefined, confidence: payer ? 0.9 : 0.8,
   };
 }
@@ -304,7 +312,7 @@ function parseBalance(t, { date, issuer, raw }) {
   if (!last4 || balance == null || !/\b(?:a\/c|acct|ac|account)\b|a\/c/i.test(t)) return null;
   return {
     kind: 'balance', fromSms: true, key: smsKey(raw || t), date: txnDate(t, date), balance, issuerId: issuer?.id || null,
-    bank: issuer?.name || null, last4, confidence: 0.8,
+    bank: issuer?.name || null, last4, acct: onAccount(t, last4) || undefined, confidence: 0.8,
   };
 }
 

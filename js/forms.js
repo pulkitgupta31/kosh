@@ -200,7 +200,7 @@ export function openHoldingForm(h = null, preset = {}) {
     ]}
     onSave=${(v) => {
       const o = { ...h, ...v, source: h?.source || 'manual' };
-      if (isValue(v) && !o.asOf) o.asOf = today();
+      if (isValue(v) && !o.asOf && o.value != null && o.value !== '') o.asOf = today();
       // A balance typed by hand is the newest one until the next bank text.
       if (v.kind === 'bank' && (v.value !== h?.value || v.asOf !== h?.asOf)) o.balFrom = 'manual';
       if (isUnits(v) && o.units != null && o.nav != null) { o.value = o.units * o.nav; o.navDate = o.navDate || today(); }

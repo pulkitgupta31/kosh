@@ -61,7 +61,8 @@ export function Invest() {
           const gp = c > 0 ? ((v - c) / c) * 100 : null;
           const sub = h.kind === 'mf' || h.kind === 'stock' ? `${num(h.units, 3)} units${h.nav ? ` × ${inr(h.nav, { dec: true })}` : ''}${h.folio ? ` · folio ${h.folio}` : ''}`
             : h.kind === 'fd' ? `${h.rate || '?'}% · matures ${fmtDate(h.maturity, { year: true })}` : h.asOf ? `As of ${fmtDate(h.asOf, { year: true })}` : '';
-          return html`<${Row} key=${h.id} title=${h.name} sub=${sub} right=${inr(v)} rightSub=${gp != null ? `${gp >= 0 ? '+' : ''}${pct(gp)}` : ''} onClick=${() => openHoldingForm(h)} />`;
+          const unknown = h.kind === 'bank' && (h.value == null || h.value === '');
+          return html`<${Row} key=${h.id} title=${h.name} sub=${sub} right=${unknown ? 'Balance not known yet' : inr(v)} rightSub=${gp != null ? `${gp >= 0 ? '+' : ''}${pct(gp)}` : ''} onClick=${() => openHoldingForm(h)} />`;
         })}</${List}>
       </${Section}>`)}`}
     <${Section} title="Get your CAS">
