@@ -60,10 +60,9 @@ test('card bill alerts become card bills', () => {
     { kind: 'cc', issuerId: 'axis', last4: '1357', totalDue: 4321, minDue: 216, dueDate: '2027-01-03', statementDate: '2026-12-18' });
 });
 
-test('texts that are not money going out are skipped', () => {
+test('texts that are not bank money moving, a balance or a bill are skipped', () => {
   for (const t of [
     'Your OTP for txn of Rs 1,250.00 at SWIGGY on HDFC Bank Card 1234 is 123456. Do not share it with anyone.',
-    'Rs.5,000.00 credited to your A/c XX5678 on 18-12-26 by NEFT from ACME PVT LTD.',
     'Payment of Rs 12,345.67 has been received on your HDFC Bank Credit Card XX1234. Thank you.',
     'Txn of Rs.999.00 declined on HDFC Bank Card 1234 at FLIPKART due to incorrect PIN.',
     'Rs 499.00 will be debited from your HDFC Bank Card 1234 on 20-12-26 for NETFLIX autopay.',

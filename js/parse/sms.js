@@ -1,10 +1,10 @@
-// Bank and card alert texts (SMS): spends on a card, UPI and other debits from a bank account, and
-// "bill generated / due" alerts for credit cards. Also splits the file the iPhone Shortcut keeps
-// (see README → Bank texts on iPhone) back into single messages.
+// Bank and card alert texts (SMS): spends on a card, UPI and other debits from a bank account, money coming
+// into a bank account, balance-only texts, and "bill generated / due" alerts for credit cards. Also splits
+// the file the iPhone Shortcut keeps (see README → Bank texts on iPhone) back into single messages.
 //
-// Everything here is a best guess from the wording banks use. Anything that is not clearly money going
-// out, or a card bill, returns null: OTPs, offers, credits, refunds, failed or declined payments, and
-// payments that are only scheduled ("will be debited").
+// Everything here is a best guess from the wording banks use. Anything that is not clearly money going out,
+// money coming into an account, an account balance or a card bill returns null: OTPs, offers, refunds and
+// payments on a card, failed or declined payments, and payments that are only scheduled ("will be debited").
 import { allDates } from './text.js';
 import { issuerFromText, issuerById } from '../data/catalog.js';
 import { categorize } from '../data/categories.js';
@@ -103,6 +103,17 @@ export function parseAlertMail(text, opts = {}) {
   return null;
 }
 
+// Money coming in: "credited to your A/c", "Money Received … in your … AC", "A/c … credited with".
+const CREDIT = /\bcredited\b|\bcredit(?:ed)? alert\b|\breceived\b|\bdeposited\b|\bdeposit by\b/i;
+const CREDIT_SKIP = /\botp\b|one[\s-]?time[\s-]?pass|verification code|\bdeclined\b|\bfailed\b|unsuccessful|not (?:been )?(?:processed|credited)|will be credited|to be credited|request(?:ed)? (?:money|rs|inr|₹)|has requested|collect request|pre-?approved|\beligible\b|apply now|\bcashback\b|reward points?|credit card|card (?:no\.?|number|ending|xx|\*)|\bon your card\b|\bto your card\b/i;
+const OUT = /\bdebited\b|\bspent\b|\bsent\b|\bwithdrawn\b|\bpurchase\b|\bpaid\b|\bthank you for using\b/i;
+// "Avl Bal Rs 10,000", "Avbl Bal: INR 5,000.00", "Available Balance is Rs. 2,000", "Bal: Rs 300". Not a card's limit.
+const BAL = /(?:avl\.?|avbl\.?|available|a\/c|clear|closing|total)?\s*\bbal(?:ance)?\.?\s*(?:in (?:your )?(?:a\/c|ac|acct|account)\s*[x*•]*\s*\d*\s*)?(?:is|:|-|of)?\s*(?:rs\.?|inr|₹)\s*(-?[\d,]+(?:\.\d{1,2})?)/i;
+function balanceOf(t) {
+  const m = t.match(BAL);
+  return m ? num(m[1]) : null;
+}
+
 export function looksLikeBankSms(text) {
   return !!parseBankSms(text);
 }
@@ -115,9 +126,8 @@ export function parseBankSms(text, { date = null, from = '' } = {}) {
   const issuer = issuerOf(t, from);
   const bill = parseBill(t, { date, issuer });
   if (bill) return bill;
-  if (SKIP.test(t) || !SPEND.test(t)) return null;
-  // Money coming in ("credited to your account") is not a spend, unless the text is about a debit too.
-  if (/\bcredited to (?:your|a\/c|ac|acct|account)/i.test(t) && !/debited|spent|sent/i.test(t)) return null;
+  if (CREDIT.test(t) && !OUT.test(t)) return parseCredit(t, { date, issuer, raw: String(text) });
+  if (SKIP.test(t) || !SPEND.test(t)) return parseBalance(t, { date, issuer, raw: String(text) });
   if (/payment (?:of .{0,30})?(?:has been )?received|received (?:a )?payment|thank you for (?:your )?payment/i.test(t)) return null;
   // A bank alert names the bank, the card or account, or UPI: a friend's "I sent you Rs 500" does not.
   if (!issuer && !last4Of(t) && !/\b(?:a\/c|acct|account|card|upi|vpa|bank)\b/i.test(t)) return null;
@@ -238,11 +248,63 @@ function parseSpend(t, { date, issuer, raw }) {
   let cat = via === 'atm' ? 'cash' : categorize(desc);
   // A UPI or account payment to a person or shop is spending, not a transfer between your own accounts.
   if (cat === 'transfer' && merchant) cat = 'other';
+  const balance = via === 'card' ? null : balanceOf(t);
   const balM = t.match(/(?:avl\.?|avbl\.?|available)\s*(?:bal(?:ance)?|lmt|limit|credit limit)\s*(?:is|:|-)?\s*(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i);
   return {
     kind: 'spend', fromSms: true, key: smsKey(raw || t), date: txnDate(t, date), amount, desc, cat, via, upi: via === 'card' && isUpi(t) ? true : undefined,
     issuerId: issuer?.id || null, bank: issuer?.name || null, last4: last4Of(t),
-    available: balM ? num(balM[1]) : null, confidence: merchant ? 0.9 : 0.8,
+    available: balM ? num(balM[1]) : null, balance: balance ?? undefined, confidence: merchant ? 0.9 : 0.8,
+  };
+}
+
+// Who sent the money: "from ACME PVT LTD", "by NEFT from X", "from VPA x@okaxis", "UPI/P2A/123/NAME".
+function payerOf(t) {
+  t = t.split(TAIL)[0];
+  const upi = t.match(/\bupi\/(?:p2[ma]\/)?\d+\/([^/\n]+?)(?:\/|\s+not you|\s+if not|$)/i);
+  if (upi) { const c = cleanMerchant(upi[1]); if (c) return c; }
+  const pats = [
+    new RegExp(`\\bfrom\\s+(?:vpa\\s+|a\\/c\\s+of\\s+)?(?!your\\b|a\\/c\\b|ac\\b|acct\\b|account\\b)(.+?)${STOP}`, 'i'),
+    new RegExp(`\\bby\\s+(?!neft\\b|imps\\b|rtgs\\b|upi\\b|transfer\\b|rs\\.?\\s*\\d|inr\\b|\\(|a\\/c\\b)([A-Za-z][^.;]{1,40}?)${STOP}`, 'i'),
+    new RegExp(`\\binfo\\s*[:\\-]\\s*(.+?)${STOP}`, 'i'),
+  ];
+  for (const p of pats) {
+    const m = t.match(p);
+    if (m) {
+      const c = cleanMerchant(m[1].replace(/\s*\(?(?:upi|ref|imps|neft)[\s:#.-]*\d.*$/i, ''));
+      if (c && !/^(?:neft|imps|rtgs|upi|transfer|ref)\b/i.test(c)) return c;
+    }
+  }
+  return null;
+}
+
+// Money into a bank account. A card's refund or a card payment is not one: those stay skipped.
+function parseCredit(t, { date, issuer, raw }) {
+  if (CREDIT_SKIP.test(t)) return null;
+  if (/payment (?:of .{0,30})?(?:has been )?received|thank you for (?:your )?payment/i.test(t)) return null;
+  const last4 = last4Of(t);
+  if (!last4 || !/\b(?:a\/c|a\/cx?|acct|ac|account)\b|a\/c/i.test(t)) return null;
+  const pre = amtRe('(?:credited(?: with| by| for)?|received|deposited(?: with)?|credit of|credit alert[!:.\\s-]*)\\s*(?:a |an )?(?:amount of |amt\\.? )?');
+  const post = amtRe('', '\\s*(?:has been |was |is |are )?(?:credited|received|deposited)');
+  const m = t.match(pre) || t.match(post) || t.match(/credited by\s*([\d,]+(?:\.\d{1,2})?)/i) || t.match(amtRe());
+  const amount = m ? num(m[1]) : null;
+  if (!amount || amount > 5e8) return null;
+  const payer = payerOf(t);
+  return {
+    kind: 'credit', fromSms: true, key: smsKey(raw || t), date: txnDate(t, date), amount, desc: payer || 'Money in', cat: 'income',
+    via: isUpi(t) ? 'upi' : 'account', issuerId: issuer?.id || null, bank: issuer?.name || null, last4,
+    balance: balanceOf(t) ?? undefined, confidence: payer ? 0.9 : 0.8,
+  };
+}
+
+// "Available balance in your A/c XX1234 is Rs 10,000 as on 19-12-26": a balance with no money moving.
+function parseBalance(t, { date, issuer, raw }) {
+  if (SKIP.test(t) || /credit card|\blimit\b|\blmt\b/i.test(t)) return null;
+  const last4 = last4Of(t);
+  const balance = balanceOf(t);
+  if (!last4 || balance == null || !/\b(?:a\/c|acct|ac|account)\b|a\/c/i.test(t)) return null;
+  return {
+    kind: 'balance', fromSms: true, key: smsKey(raw || t), date: txnDate(t, date), balance, issuerId: issuer?.id || null,
+    bank: issuer?.name || null, last4, confidence: 0.8,
   };
 }
 

@@ -28,8 +28,10 @@ Kosh runs in two ways:
 - **Loans**: EMI schedule, balance, interest left, and what a prepayment would save.
 - **Insurance**: cover, premiums and renewal reminders.
 - **Subscriptions**: renewals from receipts in your mail, plus recurring charges found in card statements.
-- **Bank texts**: card spends, UPI payments, other debits and card bills from your bank's SMS alerts, so this
-  month's spending shows before the statement arrives. On iPhone a Shortcut saves the texts for you.
+- **Bank texts**: card spends, UPI payments, other debits, money coming in and card bills from your bank's SMS
+  alerts, so this month's spending shows before the statement arrives. Each bank account's balance follows its
+  latest text, and money moved between your own accounts counts as a transfer, not spending. On iPhone a
+  Shortcut saves the texts for you.
 - **Reminders**: one calendar file (.ics) with every due date for the next 12 months.
 - **Locked PDFs**: Indian statements are password protected. Add your name, date of birth, PAN and mobile
   once (they stay on the device) and Kosh tries the usual combinations, including card endings mentioned
@@ -138,8 +140,9 @@ then. Kosh adds what is new and skips texts it already has, so open the same fil
      banks apart.
 4. Add the action **Append to Text File**. Set it to append the **Text** from step 3 to the file
    `kosh-sms.txt` in the **Shortcuts** folder of iCloud Drive, and turn on **Make New Line**.
-5. Tap **Done**. Make the same automation twice more, with **Message Contains** set to `INR` and to
-   `debited`, because banks word their texts differently. A text caught twice is only imported once.
+5. Tap **Done**. Make the same automation three more times, with **Message Contains** set to `INR`,
+   `debited` and `credited`, because banks word their texts differently. A text caught twice is only
+   imported once.
 
 The saved file looks like this (made-up texts):
 
@@ -158,12 +161,26 @@ card under **Since the last bill**, and every spend counts in **Spending** on Ho
 it is imported. Bill texts add the bill and its due date. **Undo** on the Inbox entry removes what that
 import added. You can also paste one or more texts in **Inbox → Paste text** (put a blank line between texts).
 
-Kosh reads spends, UPI and account debits, ATM withdrawals and card bill alerts. It skips OTPs, offers,
-money coming in, refunds, declined or failed payments, payments that are only scheduled, and texts from
-anyone other than a bank. It keeps only the amount, who was paid, the date and the card or account ending,
-never the text itself. Bank texts carry less than a statement, so the statement PDF is still the full record.
+Kosh reads spends, UPI and account debits, ATM withdrawals, money coming into an account, balance texts and
+card bill alerts. It skips OTPs, offers, card refunds and card payments, declined or failed payments, payments
+that are only scheduled, and texts from anyone other than a bank. It keeps only the amount, who paid or was
+paid, the date, the card or account ending and the balance, never the text itself. Bank texts carry less than
+a statement, so the statement PDF is still the full record.
 
-The file holds every text that contains `Rs`, `INR` or `debited`, including any from people you know. It
+**Bank balances.** Add each bank account once in **Money → Investments → Add** (type **Savings account**), with the bank
+and the last four digits of the account number. After that, every text for that account keeps its balance on
+**Money → Bank accounts** up to date: the balance the bank writes in the text (`Avl Bal`) wins, and a text
+without one adds or takes off its amount. A text with a balance for an account Kosh does not have yet adds the
+account by itself. A statement PDF only replaces a balance that is older than the statement, and **Undo** on an
+import puts the balances back as they were.
+
+**Transfers between your own accounts.** Money going out of one of your accounts and the same amount coming
+into another of yours within a day is marked as a transfer: neither counts in **Spending**. Both texts reached
+your phone, so both accounts are yours. If two payments of the same amount could pair either way, Kosh leaves
+them as they are. A transfer that was saved as spending before Kosh read money-in texts is fixed the next time
+you import the file.
+
+The file holds every text that contains `Rs`, `INR`, `debited` or `credited`, including any from people you know. It
 stays in your iCloud Drive. To start it afresh, delete `kosh-sms.txt` in the Files app; the Shortcut makes
 a new one with the next text.
 

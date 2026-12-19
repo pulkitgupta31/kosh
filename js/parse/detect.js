@@ -1,7 +1,7 @@
 // What kind of document is this? Scores signals from the text, subject, sender and file name.
 export const KIND_LABEL = {
   cc: 'Card statement', cas: 'Investments (CAS)', epf: 'EPF passbook', insurance: 'Insurance', loan: 'Loan',
-  sub: 'Subscription', offer: 'Card offer', bank: 'Bank statement', spend: 'Spend from a bank text', unknown: 'Unrecognised',
+  sub: 'Subscription', offer: 'Card offer', bank: 'Bank statement', spend: 'Spend from a bank text', credit: 'Money in from a bank text', balance: 'Balance from a bank text', unknown: 'Unrecognised',
 };
 
 export function detectKind({ text = '', subject = '', from = '', filename = '' }) {
