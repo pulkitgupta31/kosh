@@ -125,3 +125,25 @@ test('accounts named in texts saved before this change are added once, from what
   assert.equal(addAccountsFromTextsOnce().length, 0);
   assert.equal(addAccountsFromTexts().length, 1);
 });
+
+test("HSBC's money-in text is read, lists the account and pairs with the debit from your other bank", async () => {
+  // HSBC India's wording ("Acc", "credited for INR", a UPI id as the sender), with made-up digits.
+  const hsbc = 'Your HSBC Acc XXXXXX4006 is credited for INR 100.00 on 19-Dec-26 from 9000000000@goaxb. UPI Ref No 600000000301';
+  const r = parseBankSms(hsbc, ON);
+  assert.deepEqual([r.kind, r.amount, r.bank, r.last4, r.acct, r.via, r.date], ['credit', 100, 'HSBC', '4006', true, 'upi', '2026-12-19']);
+  const res = await importBankTexts(file(
+    [at(17), 'ICICI Bank Acct XX765 debited for Rs 100.00 on 19-Dec-26; PULKIT DEMO credited. UPI:600000000301. Call 18002662 for dispute.'],
+    [at(17), hsbc],
+  ));
+  assert.deepEqual([res.spends, res.credits, res.transfers], [1, 1, 1]);
+  assert.deepEqual(view(), [['HSBC ••4006', '4006', null], ['ICICI Bank ••765', '765', null]]);
+  assert.ok(store.all('spends').every((x) => x.cat === 'transfer'));
+});
+
+test('an account number written in groups with the middle hidden gives its ending', () => {
+  const end = (t) => parseBankSms(t, ON)?.last4;
+  assert.equal(end('Your A/C 071-XXXXXX-006 has been credited with INR 2,500.00 on 19DEC26 by IMPS from RAVI KUMAR. -HSBC'), '006');
+  assert.equal(end('HSBC: Your account XXX-XXX123-006 is credited for INR 2500.00 on 19 Dec 2026 by IMPS. Available balance INR 4,000.00'), '3006');
+  // A date after an ending is not part of the number.
+  assert.equal(end('INR 400.00 debited\nA/c no. XX1122\n19-12-26, 10:15:00\nUPI/P2A/600000000104/RAVI KUMAR\nAxis Bank'), '1122');
+});

@@ -150,6 +150,9 @@ test('bank texts are kept once; other messages are dropped before storage', asyn
   assert.deepEqual((await shortcut({ text: FRIEND })).json, { ok: true, kept: false });
   assert.equal(zset('kosh:sms:index').size, 1);
   assert.ok(![...kv.values()].some((e) => e.v.includes('pizza')));
+  // HSBC's money-in wording ("Acc … credited for INR") is a bank text too (made-up digits).
+  const hsbc = 'Your HSBC Acc XXXXXX4006 is credited for INR 100.00 on 19-Dec-26 from 9000000000@goaxb. UPI Ref No 600000000301';
+  assert.equal((await shortcut({ text: hsbc })).json.kept, true);
 });
 
 test('bad texts get clear answers', async () => {

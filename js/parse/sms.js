@@ -108,7 +108,7 @@ const CREDIT = /\bcredited\b|\bcredit(?:ed)? alert\b|\breceived\b|\bdeposited\b|
 const CREDIT_SKIP = /\botp\b|one[\s-]?time[\s-]?pass|verification code|\bdeclined\b|\bfailed\b|unsuccessful|not (?:been )?(?:processed|credited)|will be credited|to be credited|request(?:ed)? (?:money|rs|inr|₹)|has requested|collect request|pre-?approved|\beligible\b|apply now|\bcashback\b|reward points?|credit card|card (?:no\.?|number|ending|xx|\*)|\bon your card\b|\bto your card\b/i;
 const OUT = /\bdebited\b|\bspent\b|\bsent\b|\bwithdrawn\b|\bpurchase\b|\bpaid\b|\bthank you for using\b/i;
 // "Avl Bal Rs 10,000", "Avbl Bal: INR 5,000.00", "Available Balance is Rs. 2,000", "Bal: Rs 300". Not a card's limit.
-const BAL = /(?:avl\.?|avbl\.?|available|a\/c|clear|closing|total)?\s*\bbal(?:ance)?\.?\s*(?:in (?:your )?(?:a\/c|ac|acct|account)\s*[x*•]*\s*\d*\s*)?(?:is|:|-|of)?\s*(?:rs\.?|inr|₹)\s*(-?[\d,]+(?:\.\d{1,2})?)/i;
+const BAL = /(?:avl\.?|avbl\.?|available|a\/c|clear|closing|total)?\s*\bbal(?:ance)?\.?\s*(?:in (?:your )?(?:a\/c|ac|acc|acct|account)\s*[x*•]*\s*\d*\s*)?(?:is|:|-|of)?\s*(?:rs\.?|inr|₹)\s*(-?[\d,]+(?:\.\d{1,2})?)/i;
 function balanceOf(t) {
   const m = t.match(BAL);
   return m ? num(m[1]) : null;
@@ -130,7 +130,7 @@ export function parseBankSms(text, { date = null, from = '' } = {}) {
   if (SKIP.test(t) || !SPEND.test(t)) return parseBalance(t, { date, issuer, raw: String(text) });
   if (/payment (?:of .{0,30})?(?:has been )?received|received (?:a )?payment|thank you for (?:your )?payment/i.test(t)) return null;
   // A bank alert names the bank, the card or account, or UPI: a friend's "I sent you Rs 500" does not.
-  if (!issuer && !last4Of(t) && !/\b(?:a\/c|acct|account|card|upi|vpa|bank)\b/i.test(t)) return null;
+  if (!issuer && !last4Of(t) && !/\b(?:a\/c|acct|acc|account|card|upi|vpa|bank)\b/i.test(t)) return null;
   return parseSpend(t, { date, issuer, raw: String(text) });
 }
 
@@ -143,11 +143,23 @@ function issuerOf(t, from) {
   return null;
 }
 
+// HSBC India writes its 12-digit account numbers in three groups and hides the middle one: "071-XXXXXX-006",
+// "XXX-XXX123-006". The ending is the digits after the last hidden one (here "006" and "3006").
+const GROUPED = /(?:a\/c|acct|acc|ac|account)\s*(?:no\.?|number)?\s*[:\-]?\s*((?:[\dx*•#]{2,}-){1,3}[\dx*•#]*\d{2,})\b/i;
+function groupedEnding(t) {
+  const m = t.match(GROUPED);
+  if (!m || !/[x*•#]/i.test(m[1])) return null;
+  const tail = m[1].replace(/-/g, '').match(/(\d+)$/);
+  return tail && tail[1].length >= 3 ? tail[1].slice(-4) : null;
+}
+
 function last4Of(t) {
+  const grouped = groupedEnding(t);
+  if (grouped) return grouped;
   const pats = [
-    /(?:card|a\/c|acct|ac|account)\s*(?:no\.?|number)?\s*(?:ending|ends)\s*(?:with|in)?\s*[:\-]?\s*[x*•#]*\s*(\d{3,6})\b/i,
-    /(?:card|a\/c|acct|ac|account)\s*(?:no\.?|number)?\s*[:\-]?\s*[x*•#]+\s*(\d{3,6})\b/i,
-    /(?:card|a\/c|acct|ac|account)\s*(?:no\.?|number)?\s*[:\-]?\s*(\d{4})\b(?!\s*(?:\.\d|,\d))/i,
+    /(?:card|a\/c|acct|acc|ac|account)\s*(?:no\.?|number)?\s*(?:ending|ends)\s*(?:with|in)?\s*[:\-]?\s*[x*•#]*\s*(\d{3,6})\b/i,
+    /(?:card|a\/c|acct|acc|ac|account)\s*(?:no\.?|number)?\s*[:\-]?\s*[x*•#]+\s*(\d{3,6})\b/i,
+    /(?:card|a\/c|acct|acc|ac|account)\s*(?:no\.?|number)?\s*[:\-]?\s*(\d{4})\b(?!\s*(?:\.\d|,\d))/i,
     /\b(?:ending|ends)\s*(?:with|in)?\s*[:\-]?\s*[x*•#]*\s*(\d{4,5})\b/i,
     /[x*•]{2,}\s?(\d{3,5})\b/i,
   ];
@@ -161,8 +173,8 @@ function last4Of(t) {
 // Does the ending in the text belong to a bank account ("A/c XX1234", "Acct XX765", "AC X3344") rather than a card?
 function onAccount(t, last4) {
   if (!last4) return false;
-  const m = t.match(/\b(?:a\/c|a\/cx|acct|ac|account)\b\s*(?:no\.?|number)?\s*(?:ending|ends)?\s*(?:with|in)?\s*[:\-]?\s*[x*•#]*\s*(\d{3,6})\b|a\/c\s*[x*•#]*\s*(\d{3,6})\b/i);
-  return !!m && (m[1] || m[2]).endsWith(last4);
+  const m = t.match(/\b(?:a\/c|a\/cx|acct|acc|ac|account)\b\s*(?:no\.?|number)?\s*(?:ending|ends)?\s*(?:with|in)?\s*[:\-]?\s*([x*•#]*\s*[\dx*•#]*\d{3,6})\b|a\/c\s*[x*•#]*\s*(\d{3,6})\b/i);
+  return (!!m && (m[1] || m[2]).endsWith(last4)) || groupedEnding(t) === last4;
 }
 
 // The date the bank wrote in the text, if it is a sensible one; else the date the phone got it.
@@ -180,10 +192,10 @@ const isUpi = (t) => /\bupi\b|\bvpa\b|@[a-z]{2,}\b|(?:^|\s)@\s?[a-z]/i.test(t);
 
 function medium(t) {
   // UPI paid from a RuPay credit card (Kiwi, or any bank's RuPay card) is a card spend, not an account debit.
-  if (isUpi(t)) return /credit card/i.test(t) || (/\bcard\b/i.test(t) && !/debit card|a\/c|acct|account/i.test(t)) ? 'card' : 'upi';
+  if (isUpi(t)) return /credit card/i.test(t) || (/\bcard\b/i.test(t) && !/debit card|a\/c|acct|\bacc\b|account/i.test(t)) ? 'card' : 'upi';
   if (/credit card|\bcc\b|avl\.? ?(?:credit )?limit|available (?:credit )?limit|\bamex\b|american express/i.test(t)) return 'card';
   if (/debit card|\bdc\b/i.test(t)) return 'debitcard';
-  if (/\bcard\b/i.test(t) && !/a\/c|acct|account/i.test(t)) return 'card';
+  if (/\bcard\b/i.test(t) && !/a\/c|acct|\bacc\b|account/i.test(t)) return 'card';
   if (/\batm\b|withdrawn|withdrawal/i.test(t)) return 'atm';
   return 'account';
 }
@@ -221,7 +233,7 @@ function merchantOf(t, raw) {
     new RegExp(`(?:^|\\s)@\\s*(.+?)${STOP}`, 'i'),
     new RegExp(`\\bat\\s+(.+?)${STOP}`, 'i'),
     new RegExp(`\\btrf to\\s+(.+?)${STOP}`, 'i'),
-    new RegExp(`\\bto\\s+(?:vpa\\s+)?(?!your\\b|a\\/c\\b|ac\\b|acct\\b|account\\b)(.+?)${STOP}`, 'i'),
+    new RegExp(`\\bto\\s+(?:vpa\\s+)?(?!your\\b|a\\/c\\b|ac\\b|acc\\b|acct\\b|account\\b)(.+?)${STOP}`, 'i'),
     /;\s*(.+?)\s+credited\b/i,
     new RegExp(`\\bon\\s+(?!\\d)(?!(?:your|the|date)\\b)([A-Za-z][^.]{1,40}?)\\.\\s*(?:avl|avbl|bal)`, 'i'),
     new RegExp(`\\bfor\\s+(?!rs|inr|₹)([A-Za-z][^.;]{1,40}?)${STOP}`, 'i'),
@@ -241,7 +253,7 @@ function merchantOf(t, raw) {
 function cleanMerchant(s) {
   let m = String(s || '').replace(/\s+/g, ' ').replace(/^[\s:,\-*]+|[\s:,.\-*]+$/g, '').replace(/^upi[_\-\s]+(?=\S)/i, '').trim();
   if (!m || m.length < 2) return null;
-  if (/^(?:your|the|a\/c|ac|acct|account|card|date|rs|inr|₹|\d[\d,.: ]*)$/i.test(m)) return null;
+  if (/^(?:your|the|a\/c|ac|acc|acct|account|card|date|rs|inr|₹|\d[\d,.: ]*)$/i.test(m)) return null;
   if (/^(?:your|a\/c|acct|ac)\b/i.test(m)) return null;
   return m.slice(0, 48);
 }
@@ -271,7 +283,7 @@ function payerOf(t) {
   const upi = t.match(/\bupi\/(?:p2[ma]\/)?\d+\/([^/\n]+?)(?:\/|\s+not you|\s+if not|$)/i);
   if (upi) { const c = cleanMerchant(upi[1]); if (c) return c; }
   const pats = [
-    new RegExp(`\\bfrom\\s+(?:vpa\\s+|a\\/c\\s+of\\s+)?(?!your\\b|a\\/c\\b|ac\\b|acct\\b|account\\b)(.+?)${STOP}`, 'i'),
+    new RegExp(`\\bfrom\\s+(?:vpa\\s+|a\\/c\\s+of\\s+)?(?!your\\b|a\\/c\\b|ac\\b|acc\\b|acct\\b|account\\b)(.+?)${STOP}`, 'i'),
     new RegExp(`\\bby\\s+(?!neft\\b|imps\\b|rtgs\\b|upi\\b|transfer\\b|rs\\.?\\s*\\d|inr\\b|\\(|a\\/c\\b)([A-Za-z][^.;]{1,40}?)${STOP}`, 'i'),
     new RegExp(`\\binfo\\s*[:\\-]\\s*(.+?)${STOP}`, 'i'),
   ];
@@ -290,7 +302,7 @@ function parseCredit(t, { date, issuer, raw }) {
   if (CREDIT_SKIP.test(t)) return null;
   if (/payment (?:of .{0,30})?(?:has been )?received|thank you for (?:your )?payment/i.test(t)) return null;
   const last4 = last4Of(t);
-  if (!last4 || !/\b(?:a\/c|a\/cx?|acct|ac|account)\b|a\/c/i.test(t)) return null;
+  if (!last4 || !/\b(?:a\/c|a\/cx?|acct|acc|ac|account)\b|a\/c/i.test(t)) return null;
   const pre = amtRe('(?:credited(?: with| by| for)?|received|deposited(?: with)?|credit of|credit alert[!:.\\s-]*)\\s*(?:a |an )?(?:amount of |amt\\.? )?');
   const post = amtRe('', '\\s*(?:has been |was |is |are )?(?:credited|received|deposited)');
   const m = t.match(pre) || t.match(post) || t.match(/credited by\s*([\d,]+(?:\.\d{1,2})?)/i) || t.match(amtRe());
@@ -309,7 +321,7 @@ function parseBalance(t, { date, issuer, raw }) {
   if (SKIP.test(t) || /credit card|\blimit\b|\blmt\b/i.test(t)) return null;
   const last4 = last4Of(t);
   const balance = balanceOf(t);
-  if (!last4 || balance == null || !/\b(?:a\/c|acct|ac|account)\b|a\/c/i.test(t)) return null;
+  if (!last4 || balance == null || !/\b(?:a\/c|acct|acc|ac|account)\b|a\/c/i.test(t)) return null;
   return {
     kind: 'balance', fromSms: true, key: smsKey(raw || t), date: txnDate(t, date), balance, issuerId: issuer?.id || null,
     bank: issuer?.name || null, last4, acct: onAccount(t, last4) || undefined, confidence: 0.8,
