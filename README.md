@@ -158,6 +158,9 @@ npm test                         # statement readers, the bridge, and the Yahoo 
 python3 tests/make_fixtures.py   # rebuild the PDFs (needs reportlab and pypdf)
 ```
 
+GitHub runs the same tests on Node 20 and 22 for every push to `main` and every pull request
+(`.github/workflows/tests.yml`).
+
 To run the bridge on your computer against a test IMAP server, set `KOSH_BRIDGE_TEST_IMAP=host:port`;
 it points every mailbox at that plain IMAP server and is ignored on Vercel.
 
