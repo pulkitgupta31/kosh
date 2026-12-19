@@ -12,7 +12,7 @@ import { TXN_CATS } from '../data/categories.js';
 import { CalendarButton, STATE_TONE } from './common.js';
 import { inClaude } from '../platform.js';
 
-const hasData = () => ['cards', 'holdings', 'loans', 'policies', 'subs', 'epf'].some((c) => store.all(c).length);
+const hasData = () => ['cards', 'holdings', 'loans', 'policies', 'subs', 'epf', 'spends'].some((c) => store.all(c).length);
 
 export function Home() {
   if (!hasData()) return html`<${Welcome} />`;
@@ -54,7 +54,7 @@ export function Home() {
         : html`<p class="muted">Nothing due in the next 30 days.</p>`}
     </${Section}>
 
-    ${months.some((m) => m.value > 0) && html`<${Section} title="Card spending" sub="From your card statements">
+    ${months.some((m) => m.value > 0) && html`<${Section} title="Spending" sub=${store.all('spends').length ? 'From card statements and bank texts' : 'From your card statements'}>
       <div class="panel">
         <${Columns} colLabel="Spent" points=${months.map((m, i) => ({ label: fmtMonth(m.month + '-01').split(' ')[0], key: m.month, value: m.value, muted: i === months.length - 1, tip: i === months.length - 1 ? 'This month so far' : '' }))} />
         ${cats.length > 0 && html`<div class="hr"></div><h3 style="margin-bottom:10px">Where it went, last 90 days</h3>

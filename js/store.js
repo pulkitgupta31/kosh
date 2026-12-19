@@ -5,7 +5,7 @@
 import { use, inClaude } from './platform.js';
 import { uid, sleep, errText } from './util.js';
 
-export const COLS = ['cards', 'stmts', 'subs', 'policies', 'holdings', 'epf', 'loans', 'offers', 'docs', 'mail'];
+export const COLS = ['cards', 'stmts', 'subs', 'policies', 'holdings', 'epf', 'loans', 'offers', 'docs', 'mail', 'spends'];
 
 const listeners = new Set();
 const blank = () => {
@@ -181,7 +181,7 @@ async function initCloud(db, me) {
   });
 }
 
-const IDB_VERSION = 1;
+const IDB_VERSION = 2; // 2: 'spends' (single spends from bank texts)
 function idbOpen() {
   return new Promise((res, rej) => {
     const r = indexedDB.open('kosh', IDB_VERSION);

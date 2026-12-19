@@ -79,12 +79,32 @@ export function netWorth(t = today()) {
   };
 }
 
-// ---------- spending (card statements) ----------
+// ---------- spending (card statements and bank texts) ----------
 const NOT_SPEND = new Set(['payment', 'transfer', 'investment']);
+// The last day each card's imported statements cover: spends from bank texts up to then are already in them.
+function coveredTill() {
+  const m = new Map();
+  for (const s of store.all('stmts')) {
+    if (!s.txns || !s.txns.length) continue;
+    const d = s.periodTo || s.statementDate;
+    if (d && (!m.get(s.cardId) || d > m.get(s.cardId))) m.set(s.cardId, d);
+  }
+  return m;
+}
 export function txnsAll() {
   const out = [];
   for (const s of store.all('stmts')) for (const x of s.txns || []) if (x && x.date) out.push({ ...x, cardId: s.cardId, stmtId: s.id });
+  const till = coveredTill();
+  for (const x of store.all('spends')) {
+    if (!x.date || (x.cardId && till.has(x.cardId) && x.date <= till.get(x.cardId))) continue;
+    out.push({ ...x, fromSms: true });
+  }
   return out;
+}
+// Spends on a card that bank texts reported after its last imported statement.
+export function cardSpendsSinceBill(cardId) {
+  const till = coveredTill().get(cardId);
+  return store.all('spends').filter((x) => x.cardId === cardId && x.date && (!till || x.date > till)).sort(by((x) => x.date, -1));
 }
 const spendValue = (x) => (NOT_SPEND.has(x.cat) ? 0 : x.cr ? -x.amount : x.amount);
 

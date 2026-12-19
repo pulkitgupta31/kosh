@@ -5,8 +5,9 @@ import { parsePdf, parseText } from './parse/index.js';
 import { readPdf } from './parse/pdf.js';
 import { candidates, remember, getProfile } from './parse/passwords.js';
 import { aiExtract } from './parse/ai.js';
+import { splitMessages, parseBankSms } from './parse/sms.js';
 import { applyParsed, confident, canApply, undoApplied } from './ingest.js';
-import { errText, today, uid } from './util.js';
+import { errText, today, uid, inr, sum } from './util.js';
 
 const bytesCache = new Map(); // doc id → file bytes, this session only (never saved)
 let refetch = null; // (doc) => Promise<Uint8Array>, set by mail sync for attachments
@@ -48,7 +49,7 @@ function settle(doc, r, text, { auto = true } = {}) {
   if (r && canApply(r) && auto && store.settings().autoApply !== false && confident(r)) {
     try {
       const { summary, applied } = applyParsed(r, { ...metaOf(doc), docId: doc.id });
-      return store.put('docs', { ...doc, kind: r.kind, status: 'applied', summary, appliedTo: applied, result: slim(r), text: undefined, error: undefined, appliedAt: Date.now() });
+      return store.put('docs', { ...doc, kind: r.kind, status: 'applied', summary, appliedTo: applied, result: slim(r), text: undefined, error: undefined, appliedAt: Date.now(), smsKeys: r.fromSms && r.key ? [r.key] : undefined });
     } catch (e) {
       doc = { ...doc, error: errText(e) };
     }
@@ -173,4 +174,54 @@ export function undoDoc(docId) {
 export function forgetDoc(docId) {
   bytesCache.delete(docId);
   store.del('docs', docId);
+}
+
+// ---------- bank texts ----------
+// Keys of the texts already imported: spends keep theirs, and each bank-texts import notes the ones it saved
+// (card bills included). An import that is undone frees its texts to be imported again.
+function seenTexts() {
+  const seen = new Set(store.all('spends').map((s) => s.key).filter(Boolean));
+  for (const d of store.all('docs')) if (d.status === 'applied') for (const k of d.smsKeys || []) seen.add(k);
+  return seen;
+}
+
+// The file the iPhone Shortcut keeps in iCloud Drive (or several texts pasted together). Every new spend
+// and card bill in it is saved; texts already imported and texts that are not bank alerts are skipped.
+// One Inbox entry sums it up and can undo the lot. → {doc|null, spends, bills, same, other}
+export async function importBankTexts(text, meta = {}) {
+  const msgs = splitMessages(text);
+  const seen = seenTexts();
+  const docId = 'd' + uid();
+  const n = { spends: 0, bills: 0, same: 0, other: 0, failed: 0 };
+  const applied = [], keys = [], amounts = [];
+  for (const m of msgs) {
+    const r = parseBankSms(m.text, { date: m.date, from: m.from });
+    if (!r) { n.other++; continue; }
+    if (seen.has(r.key)) { n.same++; continue; }
+    seen.add(r.key);
+    try {
+      const res = applyParsed(r, { source: 'sms', date: m.date || r.date || today(), from: m.from || undefined, docId });
+      applied.push(...res.applied);
+      keys.push(r.key);
+      if (r.kind === 'spend') { n.spends++; amounts.push(r.amount); } else n.bills++;
+    } catch {
+      n.failed++;
+    }
+  }
+  if (!keys.length) return { doc: null, ...n };
+  const summary = [
+    n.spends && `${n.spends} spend${n.spends === 1 ? '' : 's'} (${inr(sum(amounts), { dec: true })})`,
+    n.bills && `${n.bills} card bill${n.bills === 1 ? '' : 's'}`,
+  ].filter(Boolean).join(' and ') + ' from bank texts';
+  const doc = store.put('docs', {
+    id: docId, name: meta.name || 'Bank texts', source: 'sms', date: today(), kind: n.spends ? 'spend' : 'cc', status: 'applied',
+    summary, appliedTo: applied, smsKeys: keys, appliedAt: Date.now(),
+  });
+  return { doc, ...n };
+}
+
+export async function importBankTextsFile(file) {
+  const text = await file.text();
+  if (/[\x00-\x08\x0e-\x1a]/.test(text.slice(0, 2000))) throw new Error('This is not a text file. Choose the file your Shortcut saves texts to.');
+  return importBankTexts(text, { name: file.name || 'Bank texts' });
 }
