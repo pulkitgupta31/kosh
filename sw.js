@@ -1,7 +1,7 @@
 // Offline support for the self-hosted version: the app's own files are kept on the device, so Kosh opens
 // without a connection. Mail, sign-in and price lookups always go to the network and are never cached.
 // Bump VERSION whenever any file changes.
-const VERSION = 'kosh-v10';
+const VERSION = 'kosh-v11';
 const FILES = [
   './',
   'index.html',
@@ -51,6 +51,7 @@ const FILES = [
   'js/pages/prefs.js',
   'js/pages/subs.js',
   'js/parse/ai.js',
+  'js/parse/bankstmt.js',
   'js/parse/cas.js',
   'js/parse/cc.js',
   'js/parse/detect.js',

@@ -26,7 +26,7 @@ export function parseLines(lines, meta = {}) {
 // PDF bytes → {result, text, password}
 export async function parsePdf(bytes, passwords, meta = {}) {
   const r = await readPdf(bytes, passwords);
-  const result = parseLines(r.lines, meta);
+  const result = parseLines(r.lines, { ...meta, cells: r.cells });
   return { result, text: r.text, password: r.password, pages: r.pages };
 }
 
