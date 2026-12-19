@@ -26,7 +26,8 @@ export function senderKey(meta) {
   const f = String(meta.filename || meta.name || '').toLowerCase().replace(/\.[a-z0-9]+$/, '').match(/[a-z]{3,}/);
   return f ? 'file:' + f[0] : '';
 }
-const keyOf = (meta) => (meta.messageId ? `${meta.account || 'mail'}|${meta.messageId}|${meta.filename || 'body'}${meta.attNth ? '#' + meta.attNth : ''}` : null);
+// A key says two imports are the same document: an e-mail attachment, or a file the bridge handed over.
+const keyOf = (meta) => meta.key || (meta.messageId ? `${meta.account || 'mail'}|${meta.messageId}|${meta.filename || 'body'}${meta.attNth ? '#' + meta.attNth : ''}` : null);
 export const findByKey = (key) => (key ? store.all('docs').find((d) => d.key === key) : null);
 const metaOf = (doc) => ({ source: doc.source, from: doc.from, subject: doc.subject, date: doc.date, messageId: doc.messageId, account: doc.account, filename: doc.filename, attNth: doc.attNth, name: doc.name, last4s: doc.last4s });
 const passwordsFor = (meta, typed = []) => candidates({ profile: getProfile(), last4s: [...store.all('cards').map((c) => c.last4).filter(Boolean), ...(meta.last4s || [])], key: senderKey(meta), typed });

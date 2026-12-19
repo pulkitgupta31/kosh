@@ -11,14 +11,15 @@ import { headerDate } from './parse/sms.js';
 const MIN_GAP = 60_000; // between automatic checks
 const MAX_ROUNDS = 10; // of up to 200 texts each
 
-// The texts inbox sits next to the mail bridge: https://….vercel.app/api/sms
-export function inboxUrl(b = bridge()) {
+// The inboxes sit next to the mail bridge: https://….vercel.app/api/sms (texts), …/api/docs (PDFs)
+export function bridgeRoute(name, b = bridge()) {
   if (!b.url) return '';
   const u = new URL(b.url);
-  u.pathname = u.pathname.replace(/\/api\/[^/]*$/, '') + '/api/sms';
+  u.pathname = u.pathname.replace(/\/api\/[^/]*$/, '') + '/api/' + name;
   u.search = '';
   return u.toString();
 }
+export const inboxUrl = (b = bridge()) => bridgeRoute('sms', b);
 
 export const lastCheck = () => local.get('smsInbox', null); // { at, ok, added, message }
 const note = (v) => local.set('smsInbox', { at: Date.now(), ...v });

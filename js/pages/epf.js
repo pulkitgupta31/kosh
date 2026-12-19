@@ -1,6 +1,6 @@
 // EPF: provident fund across employers, pension (EPS), monthly contributions, and an estimate of today's balance.
 // EPFO has no public API for personal apps, so balances come from the passbook PDF or the EPFO balance SMS.
-import { html, useState } from '../h.js';
+import { html, useState, useEffect } from '../h.js';
 import * as store from '../store.js';
 import { Section, Btn, Stat, Empty, Columns, FilePick, toast, openSheet, FormView, Icon } from '../ui.js';
 import { epfBalance } from '../insights.js';
@@ -8,6 +8,9 @@ import { openEpfForm } from '../forms.js';
 import { importFile, importText } from '../importer.js';
 import { parseEPFSms } from '../parse/epf.js';
 import { epfProject, epfMonthly } from '../fin.js';
+import { bridgeReady } from '../mail/imap-bridge.js';
+import { inClaude } from '../platform.js';
+import { EPFO_PASSBOOK, markWaiting, waitingSince, stopWaiting, checkDocs, docsLine } from '../doc-inbox.js';
 import { inr, fmtDate, fmtMonth, today, sum, by, errText, pct } from '../util.js';
 import { PageHead } from './common.js';
 
@@ -48,9 +51,56 @@ function SmsPaste() {
     <div class="dl"><${Btn} kind="primary" icon="check" busy=${busy} disabled=${!text.trim()} onClick=${save}>Update balance</${Btn}></div>`;
 }
 
+// Update: you sign in to EPFO yourself (UAN, password, captcha), on EPFO's own site. EPFO cannot hand data to
+// another app, so the way back is the iPhone share sheet: open the passbook PDF, Share → Send to Kosh. The PDF
+// goes to your bridge, and Kosh reads it the moment you switch back here.
+function UpdateLink({ onOpen }) {
+  return html`<a class="btn primary" href=${EPFO_PASSBOOK} target="_blank" rel="noopener noreferrer"
+    onClick=${() => { markWaiting(); onOpen(); }}><${Icon} name="external" size=${18} /><span>Update from EPFO</span></a>`;
+}
+
+function Waiting({ onDone }) {
+  const [busy, setBusy] = useState(false);
+  const shortcut = bridgeReady();
+  const check = async () => {
+    setBusy(true);
+    try {
+      const r = await checkDocs();
+      const line = docsLine(r);
+      toast(line || 'Nothing has arrived yet. Share the passbook to Send to Kosh, then come back.', r?.applied ? 'good' : 'info', 6000);
+    } catch (e) { toast(errText(e), 'bad'); }
+    setBusy(false);
+    onDone();
+  };
+  return html`<${Section} title="Waiting for your passbook">
+    <div class="panel">
+      <ol class="plain">
+        <li>Sign in on the EPFO page that just opened, with your UAN, password and the captcha.</li>
+        <li>Pick the member ID for your employer and open the passbook PDF.</li>
+        ${shortcut ? html`<li>Tap <b>Share</b>, then <b>Send to Kosh</b>.</li>
+          <li>Come back here. Kosh reads the passbook as soon as you switch back.</li>`
+        : html`<li>Save the PDF to Files, come back and tap <b>Import passbook</b>. (With your bridge set up in Settings, the <b>Send to Kosh</b> Shortcut does this in one tap.)</li>`}
+      </ol>
+      <div class="dl">
+        ${shortcut && html`<${Btn} kind="primary" icon="refresh" busy=${busy} onClick=${check}>Check now</${Btn}>`}
+        <${Btn} onClick=${() => { stopWaiting(); onDone(); }}>Stop waiting</${Btn}>
+      </div>
+    </div>
+  </${Section}>`;
+}
+
 export function Epf() {
   const t = today();
   const [busy, setBusy] = useState(false);
+  const [, bump] = useState(0);
+  const refresh = () => bump((n) => n + 1);
+  // Back from EPFO: show whether Kosh is still waiting for the passbook.
+  useEffect(() => {
+    const on = () => { if (document.visibilityState === 'visible') refresh(); };
+    document.addEventListener('visibilitychange', on);
+    return () => document.removeEventListener('visibilitychange', on);
+  }, []);
+  const waiting = !inClaude && !!waitingSince();
   const rate = epfRate();
   const accounts = store.all('epf').map((e) => ({ e, b: epfBalance(e) })).sort(by((x) => x.b.asOf || '', -1));
   const current = accounts[0]?.e || null;
@@ -87,7 +137,8 @@ export function Epf() {
 
   return html`
     <${PageHead} back=${{ href: '#money', label: 'Net worth' }} title="EPF" sub="Employees' Provident Fund, across every employer"
-      acts=${html`<${FilePick} kind="primary" onFiles=${onFiles}>${busy ? 'Reading…' : 'Import passbook'}</${FilePick}><${Btn} icon="plus" onClick=${() => openEpfForm()}>Add</${Btn}>`} />
+      acts=${html`${!inClaude && html`<${UpdateLink} onOpen=${refresh} />`}<${FilePick} kind=${inClaude ? 'primary' : 'ghost'} onFiles=${onFiles}>${busy ? 'Reading…' : 'Import passbook'}</${FilePick}><${Btn} icon="plus" onClick=${() => openEpfForm()}>Add</${Btn}>`} />
+    ${waiting && html`<${Waiting} onDone=${refresh} />`}
     ${!accounts.length ? html`<${Empty} icon="landmark" title="No EPF balance yet"
         body="Import your EPF passbook PDF, paste the balance SMS from EPFO below, or type in the numbers from your passbook." />`
       : html`
@@ -124,6 +175,7 @@ export function Epf() {
               : html`<dt>Your share</dt><dd>${inr(e.employee)}</dd><dt>Employer's share</dt><dd>${inr(e.employer)}</dd>`}
             ${e.pension != null && html`<dt>Pension (EPS)</dt><dd>${inr(e.pension)}</dd>`}
             ${e.lastContribution != null && html`<dt>Last contribution</dt><dd>${inr(e.lastContribution)}${e.dueMonth ? ` for ${fmtMonth(e.dueMonth + '-01')}` : ''}</dd>`}
+            ${e.interest?.length > 0 && html`<dt>Interest to ${fmtDate(e.interest.at(-1).asOf, { year: true })}</dt><dd>${inr((e.interest.at(-1).employee || 0) + (e.interest.at(-1).employer || 0))}</dd>`}
             <dt>As of</dt><dd>${fmtDate(b.asOf, { year: true })}</dd>
           </dl>
         </div>`)}
@@ -138,9 +190,9 @@ export function Epf() {
       <div class="panel">
         <h3 style="margin-bottom:8px">Passbook PDF</h3>
         <ol class="plain">
-          <li>Sign in at passbook.epfindia.gov.in with your UAN and password.</li>
-          <li>Pick the member ID for each employer and download the passbook.</li>
-          <li>Import the PDF here with <b>Import passbook</b>. Kosh reads your share, your employer's share, pension and every monthly contribution.</li>
+          <li>Tap <b>Update from EPFO</b>, or go to passbook.epfindia.gov.in, and sign in with your UAN, password and the captcha.</li>
+          <li>Pick the member ID for each employer and open the passbook.</li>
+          <li>On iPhone, tap <b>Share → Send to Kosh</b> (the README says how to make that Shortcut once). Or save the PDF and use <b>Import passbook</b>. Kosh reads your share, your employer's share, pension, interest and every monthly contribution. Passbooks for other years add their months without counting any twice.</li>
         </ol>
         <h3 style="margin:14px 0 8px">Balance by SMS</h3>
         <p>From the mobile number linked to your UAN, give a missed call to <b>9966044425</b>, or send <b>EPFOHO UAN ENG</b> to <b>7738299899</b>. Paste the reply above.</p>

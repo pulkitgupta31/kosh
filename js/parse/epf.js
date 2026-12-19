@@ -12,11 +12,14 @@ export function parseEPF(lines) {
   if (est) est = norm(est.replace(/^[\/\s]+/, '')).slice(0, 70);
 
   const rows = [];
+  const interest = []; // {asOf, employee, employer, pension}: interest EPFO credited at a year's end
   let bal = null; // {date, employee, employer, pension}
+  // Amounts on a line, once its dates are out of the way (so "31/03/2025" is not read as 2025).
+  const nums = (s) => [...s.replace(/\b\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\b/g, ' ').matchAll(/(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?![\d\/-])/g)].map((x) => num(x[1]));
   for (const ln of lines) {
     const m = ln.match(/^\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[-\s](\d{4})\b(.*)$/i);
     if (m) {
-      const ns = [...m[3].matchAll(/(\d{1,3}(?:,\d{2,3})+|\d+)(?![\d\/-])/g)].map((x) => num(x[1]));
+      const ns = nums(m[3]);
       const d = allDates(m[3])[0]?.d || null;
       if (ns.length >= 5) {
         const [wages, , employee, employer, pension] = ns.slice(-5);
@@ -25,8 +28,19 @@ export function parseEPF(lines) {
       }
       continue;
     }
+    // "OB Int. Updated upto 31/03/2025" is the opening balance (with interest to that date); a bare
+    // "Int. Updated upto 31/03/2026" is the year's interest, credited just before "Closing Balance as on …".
+    if (/^\s*int(?:erest)?\.?\s*updated\s*up\s*to/i.test(ln)) {
+      const ns = nums(ln);
+      const d = allDates(ln)[0]?.d || null;
+      if (d && ns.length >= 2) {
+        const [employee, employer, pension = 0] = ns.length >= 3 ? ns.slice(-3) : ns.slice(-2);
+        interest.push({ asOf: d, employee, employer, pension });
+      }
+      continue;
+    }
     if (/closing\s*balance|OB\s*int|opening\s*balance/i.test(ln)) {
-      const ns = [...ln.matchAll(/(\d{1,3}(?:,\d{2,3})+|\d+)(?![\d\/-])/g)].map((x) => num(x[1]));
+      const ns = nums(ln);
       const d = allDates(ln)[0]?.d || null;
       if (ns.length >= 3) {
         const [employee, employer, pension] = ns.slice(-3);
@@ -34,18 +48,22 @@ export function parseEPF(lines) {
       }
     }
   }
-  // balance = latest stated balance + contributions dated after it
+  // balance = latest stated balance + contributions and interest dated after it
   let employee = bal?.employee || 0, employer = bal?.employer || 0, pension = bal?.pension || 0;
   for (const r of rows) {
     if (bal?.date && r.date && r.date <= bal.date) continue;
     const s = r.dr ? -1 : 1;
     employee += s * r.employee; employer += s * r.employer; pension += s * r.pension;
   }
-  const asOf = rows.map((r) => r.date).filter(Boolean).sort().pop() || bal?.date || null;
+  for (const i of interest) {
+    if (bal?.date && i.asOf <= bal.date) continue;
+    employee += i.employee; employer += i.employer;
+  }
+  const asOf = [...rows.map((r) => r.date), ...interest.map((i) => i.asOf)].filter(Boolean).sort().pop() || bal?.date || null;
   const lastBasic = rows.length ? rows[rows.length - 1].wages : null;
   return {
     kind: 'epf', uan, memberId, establishment: est, employee, employer, pension, asOf, basic: lastBasic,
-    rows: rows.slice(-120), confidence: (bal || rows.length) && (uan || memberId) ? 0.9 : rows.length || bal ? 0.6 : 0,
+    rows: rows.slice(-120), interest, confidence: (bal || rows.length) && (uan || memberId) ? 0.9 : rows.length || bal ? 0.6 : 0,
   };
 }
 

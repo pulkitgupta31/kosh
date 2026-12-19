@@ -23,8 +23,9 @@ Kosh runs in two ways:
 - **Net worth**: what you own (funds, shares, deposits, PPF, NPS, EPF, savings, property) minus what you owe.
 - **Investments**: mutual funds and demat holdings from your CAS (CAMS, KFintech, NSDL, CDSL), plus
   fixed deposits, PPF, NPS, gold and anything else you add.
-- **EPF**: balance, pension (EPS) and monthly contributions from the EPF passbook PDF or the EPFO balance SMS,
-  and an estimate of today's balance.
+- **EPF**: balance, pension (EPS), interest and monthly contributions from the EPF passbook PDF or the EPFO
+  balance SMS, and an estimate of today's balance. **Update from EPFO** opens EPFO's passbook site; after you
+  sign in there, one share brings the passbook back (see [EPF passbook from EPFO](#epf-passbook-from-epfo-about-five-minutes-once)).
 - **Loans**: EMI schedule, balance, interest left, and what a prepayment would save.
 - **Insurance**: cover, premiums and renewal reminders.
 - **Subscriptions**: renewals from receipts in your mail, plus recurring charges found in card statements.
@@ -41,7 +42,9 @@ Kosh runs in two ways:
 
 - **Bank and card accounts directly.** India's Account Aggregator network only serves RBI-licensed
   institutions, so a personal app cannot join it. Kosh reads statements instead.
-- **EPFO directly.** EPFO has no public API for personal apps. Use the passbook PDF or the balance SMS.
+- **EPFO directly.** EPFO has no public API for personal apps, and its sign-in has a captcha. You sign in
+  yourself and share the passbook PDF back to Kosh, or use the balance SMS. Kosh never asks for your UAN
+  password.
 - **Move money.** Kosh only reads.
 - **Scanned PDFs.** Statements must contain text (nearly all bank e-mails do).
 
@@ -242,9 +245,53 @@ The file holds every text that contains `Rs`, `INR`, `debited` or `credited`, in
 stays in your iCloud Drive. To start it afresh, delete `kosh-sms.txt` in the Files app; the Shortcut makes
 a new one with the next text.
 
+## EPF passbook from EPFO (about five minutes, once)
+
+EPFO cannot hand your passbook to another app, and only you should sign in there (UAN, password and a
+captcha). So the trip is: Kosh opens EPFO, you sign in and open the passbook, one share sends the PDF to the
+**documents inbox** on your own bridge (`api/docs.js`), and Kosh reads it the moment you switch back.
+
+It uses the same Vercel project, `KOSH_BRIDGE_KEY` and Upstash Redis as [Bank texts on iPhone](#bank-texts-on-iphone-about-ten-minutes);
+nothing new to set up on Vercel. `https://your-kosh.vercel.app/api/docs` should say `"ready":true` and
+`"storage":true`.
+
+### Make the Shortcut "Send to Kosh" (iOS 17 or later), in the **Shortcuts** app
+
+1. **Shortcuts → +**. Name it `Send to Kosh`.
+2. Tap **ⓘ** (or the name at the top → **Details**) and turn on **Show in Share Sheet**. Back in the editor, tap
+   the blue word in **Receive … input from Share Sheet** and choose only **PDFs**. Set **If there's no input**
+   to **Stop and Respond**.
+3. Add the action **Base64 Encode**. Its input is **Shortcut Input**. Tap the arrow on the action and set
+   **Line Breaks** to **None**.
+4. Add the action **Get Contents of URL**:
+   - URL: `https://your-kosh.vercel.app/api/docs` (your bridge's address, ending in `/api/docs`).
+   - Tap **Show More**. **Method**: **POST**.
+   - **Headers** → **Add new header**: key `X-Kosh-Key`, value your bridge key (the same as for bank texts).
+   - **Request Body**: **JSON**. Add a **Text** field `data` set to **Base64 Encoded**, and a **Text** field
+     `name` set to **Shortcut Input** → **Name**.
+5. Add the action **Get Dictionary Value**: get **Value** for `message` in **Contents of URL**.
+6. Add the action **Show Notification** with **Dictionary Value** in it. Tap **Done**.
+
+### Each time
+
+1. In Kosh, **Money → EPF → Update from EPFO**. EPFO's passbook site opens.
+2. Sign in, pick your member ID and open the passbook PDF.
+3. Tap **Share → Send to Kosh**. The notification says `Sent to Kosh`.
+4. Switch back to Kosh. It reads the passbook straight away and shows the EPF page with the new balance,
+   your share, your employer's share, pension, interest and each month's contributions. If it does not, tap
+   **Check now**.
+
+A passbook covers one financial year. Share last year's too, and its months are added; nothing is counted
+twice, and the balance always comes from the newest passbook. Sharing the same PDF again changes nothing.
+
+The documents inbox keeps only PDFs, at most 3 MB each and 20 at once, until Kosh has read them, and deletes
+anything not collected within 3 days. A locked PDF waits there until you unlock it in **Inbox**. Requests
+without the bridge key are refused, and the bridge never logs a file. Any other statement PDF Kosh reads
+(card bill, CAS, policy) can be shared the same way.
+
 ## Privacy
 
-- Statement PDFs are never stored: Kosh keeps only what it reads from them. The same goes for bank texts.
+- Statement PDFs are never stored on your phone: Kosh keeps only what it reads from them. The same goes for bank texts.
 - PDF unlock details and mail sign-ins stay on the device (`localStorage`), never in the synced data.
 - Self-hosted, nothing leaves your phone except requests to Google, Microsoft, your own mail bridge (if you
   add Yahoo, AOL or iCloud) and (if you tap **Update fund prices**) mfapi.in.
@@ -252,6 +299,8 @@ a new one with the next text.
   sent to the bridge with each request over https.
 - The texts inbox on the bridge holds bank texts only until Kosh collects them (30 days at most), in the
   Upstash database on your own Vercel account. Texts that are not bank alerts are never kept.
+- The documents inbox holds a PDF you shared (such as your EPF passbook) only until Kosh reads it, 3 days at
+  most, in the same database. Your EPFO sign-in never touches Kosh or the bridge.
 - Inside Claude, your records are stored privately in your Claude account. Only documents you choose to
   have Claude read, and the names of your cards when you ask Claude to find offers, are sent to Claude.
 - **Settings → Backup** downloads everything as one file, optionally locked with a passphrase

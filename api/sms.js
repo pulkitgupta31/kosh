@@ -5,7 +5,8 @@
 // Texts wait in a small Redis database added from the Vercel Marketplace (Upstash Redis, free plan); see the
 // README → Bank texts on iPhone. Only texts Kosh reads as bank alerts are kept, each for 30 days at most and
 // only until Kosh has collected it. Text contents are never logged.
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { fail, bad, cors, send, keyOk, sameKey, readBody as readJson, redis, cmds as redisCmds } from './_shared.js';
 import { parseBankSms } from '../js/parse/sms.js';
 
 const VERSION = 1;
@@ -17,9 +18,6 @@ const MAX_LIST = 200; // texts in one answer
 const MAX_ACK = 500;
 const INDEX = 'kosh:sms:index'; // sorted set: text id → time it arrived
 const ITEM = (id) => `kosh:sms:t:${id}`;
-
-const fail = (status, code, message) => Object.assign(new Error(message), { status, code, safe: true });
-const bad = (message) => fail(400, 'bad_request', message);
 
 export default async function handler(req, res) {
   cors(req, res);
@@ -55,75 +53,8 @@ async function run(body) {
   }
 }
 
-// ---------- requests ----------
-
-function cors(req, res) {
-  const origin = req.headers.origin;
-  const allowed = String(process.env.KOSH_ALLOWED_ORIGINS || '').split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean);
-  if (origin && (!allowed.length || allowed.includes(origin))) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Vary', 'Origin');
-  }
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'content-type, x-kosh-key');
-  res.setHeader('Access-Control-Max-Age', '86400');
-}
-
-function send(res, status, obj) {
-  res.statusCode = status;
-  res.setHeader('Cache-Control', 'no-store');
-  if (obj === undefined) return res.end();
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.end(JSON.stringify(obj));
-}
-
-const keyOk = () => String(process.env.KOSH_BRIDGE_KEY || '').length >= 16;
-const digest = (s) => createHash('sha256').update(String(s ?? '')).digest();
-const sameKey = (a, b) => typeof a === 'string' && timingSafeEqual(digest(a), digest(b));
-
-async function readBody(req) {
-  if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) return req.body; // parsed by Vercel
-  if (typeof req.body === 'string' || Buffer.isBuffer(req.body)) {
-    if (req.body.length > MAX_BODY) throw fail(413, 'too_large', 'That is too long for one text');
-    return JSON.parse(String(req.body) || '{}');
-  }
-  const chunks = [];
-  let n = 0;
-  for await (const c of req) {
-    n += c.length;
-    if (n > MAX_BODY) throw fail(413, 'too_large', 'That is too long for one text');
-    chunks.push(c);
-  }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-}
-
-// ---------- storage: Upstash Redis over its REST API, so the bridge needs no extra package ----------
-
-// The Vercel Marketplace adds KV_REST_API_URL and KV_REST_API_TOKEN; a database linked by hand may use the
-// UPSTASH_REDIS_REST_ names instead.
-function redis() {
-  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-  return url && token ? { url: url.replace(/\/+$/, ''), token } : null;
-}
-
-// Runs the commands in order and returns their results; any failed command fails the lot.
-async function cmds(list) {
-  const db = redis();
-  let r;
-  try {
-    r = await fetch(`${db.url}/pipeline`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${db.token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify(list),
-    });
-  } catch {
-    throw fail(502, 'storage_error', 'The texts inbox could not reach its storage');
-  }
-  const j = await r.json().catch(() => null);
-  if (!r.ok || !Array.isArray(j) || j.some((x) => !x || x.error)) throw fail(502, 'storage_error', 'The texts inbox could not reach its storage');
-  return j.map((x) => x.result);
-}
+const readBody = (req) => readJson(req, MAX_BODY, 'That is too long for one text');
+const cmds = (list) => redisCmds(list, 'The texts inbox');
 
 // ---------- operations ----------
 

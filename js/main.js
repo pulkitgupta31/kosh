@@ -6,6 +6,7 @@ import { restoreHot, pushSnapshot } from './hot.js';
 import { Overlays, Icon, toast, Btn } from './ui.js';
 import { handleRedirect } from './mail/oauth.js';
 import { checkTexts, textsLine } from './sms-inbox.js';
+import { checkDocs, docsLine } from './doc-inbox.js';
 import { addAccountsFromTextsOnce } from './ingest.js';
 import { Home } from './pages/home.js';
 import { Cards, CardPage } from './pages/cards.js';
@@ -100,10 +101,16 @@ function App() {
   </div>`;
 }
 
-// Bank texts waiting on your bridge (self-hosted only): collected quietly, with a toast when something is new.
+// Bank texts and shared PDFs (such as the EPF passbook) waiting on your bridge (self-hosted only): collected
+// quietly when Kosh opens and whenever you switch back to it, with a toast when something is new.
 function autoTexts() {
   if (inClaude) return;
   checkTexts({ auto: true }).then((r) => { const line = textsLine(r); if (line) toast(line, 'good', 5000); }).catch(() => {});
+  checkDocs({ auto: true }).then((r) => {
+    const line = docsLine(r);
+    if (line) toast(line, r.applied ? 'good' : 'info', 6000);
+    if (r?.docs.some((d) => d.status === 'applied' && d.kind === 'epf') && location.hash !== '#epf') location.hash = '#epf';
+  }).catch(() => {});
 }
 
 async function start(hotData) {
@@ -122,7 +129,10 @@ async function start(hotData) {
     } catch { /* a bad record never stops the app from opening */ }
     autoTexts();
   });
-  if (!inClaude) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoTexts(); });
+  if (!inClaude) {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoTexts(); });
+    window.addEventListener('focus', autoTexts);
+  }
   if (oauth?.error) setTimeout(() => toast(oauth.error, 'bad', 5000), 300);
   if (oauth?.account) setTimeout(() => toast(`Connected ${oauth.account.email}`, 'good'), 300);
   if (!inClaude && 'serviceWorker' in navigator && location.protocol === 'https:') {

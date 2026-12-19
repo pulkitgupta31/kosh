@@ -112,11 +112,29 @@ function applyEPF(r, meta, applied) {
     applied.push({ col: 'epf', id: o.id, created: !cur });
     return `EPF balance ${inr(r.total)}`;
   }
+  // A passbook covers one financial year. Passbooks for different years (or the same one again) add up their
+  // monthly rows and interest without counting any twice, and the balance comes from the newest one.
+  const cur = list.find(match);
+  const asOf = r.asOf || meta.date;
+  const newer = !cur?.asOf || !asOf || asOf >= cur.asOf;
   const [o] = upsert('epf', match, {
-    uan: r.uan, memberId: r.memberId, establishment: r.establishment, employee: r.employee, employer: r.employer,
-    pension: r.pension, asOf: r.asOf || meta.date, basic: r.basic, rows: r.rows && r.rows.length ? r.rows : undefined,
+    uan: r.uan, memberId: r.memberId, establishment: r.establishment,
+    ...(newer ? { employee: r.employee, employer: r.employer, pension: r.pension, asOf, basic: r.basic } : {}),
+    rows: mergeBy(cur?.rows, r.rows, (x) => `${x.month}|${x.date || ''}|${x.dr ? 'dr' : 'cr'}`, (x) => x.month, 240),
+    interest: mergeBy(cur?.interest, r.interest, (x) => x.asOf, (x) => x.asOf, 40),
   }, applied);
-  return `EPF ${o.establishment || o.memberId || ''}: ${inr((r.employee || 0) + (r.employer || 0))}`.replace('  ', ' ');
+  const shown = newer ? (r.employee || 0) + (r.employer || 0) : (o.employee || 0) + (o.employer || 0);
+  return `EPF ${o.establishment || o.memberId || ''}: ${inr(shown)}${newer ? '' : ' (an older passbook: its months were added)'}`.replace('  ', ' ');
+}
+
+// Union of two lists by key, the second list winning, sorted by `order`, the newest `max` kept.
+// → undefined when both are empty, so a record keeps what it had.
+function mergeBy(old, add, key, order, max) {
+  const m = new Map();
+  for (const x of old || []) m.set(key(x), x);
+  for (const x of add || []) m.set(key(x), x);
+  if (!m.size) return undefined;
+  return [...m.values()].sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0)).slice(-max);
 }
 
 // ---------- insurance ----------

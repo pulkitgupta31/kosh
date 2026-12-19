@@ -21,7 +21,7 @@ import { CYCLE_OPTS, FREQ_OPTS, LOAN_TYPES } from '../forms.js';
 import { inr, fmtDate, ago, errText, by, sum, today } from '../util.js';
 import { PageHead, useAsync } from './common.js';
 
-const SOURCE = { email: 'from e-mail', upload: 'file', paste: 'pasted', sms: 'bank texts' };
+const SOURCE = { email: 'from e-mail', upload: 'file', paste: 'pasted', sms: 'bank texts', share: 'shared from iPhone' };
 const PENDING = ['locked', 'review', 'failed'];
 const DONE = ['applied', 'ignored', 'undone'];
 const WHERE = { cc: (a) => '#card-' + (a.find((x) => x.col === 'cards')?.id || ''), cas: () => '#invest', epf: () => '#epf', insurance: () => '#insurance', loan: (a) => '#loan-' + (a.find((x) => x.col === 'loans')?.id || ''), sub: () => '#subs', offer: () => '#offers', bank: () => '#invest' };
