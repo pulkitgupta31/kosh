@@ -46,7 +46,9 @@ Kosh runs in two ways:
 1. Put this folder in a GitHub repository (the `tests` folder is optional). On GitHub's free plan, Pages only
    publishes **public** repositories. That is safe here: the code holds none of your data, which stays in the
    browser on your phone. The empty `.nojekyll` file tells GitHub to serve the files exactly as they are.
-2. In the repository, open **Settings → Pages**, choose **Deploy from a branch**, branch `main`, folder `/ (root)`.
+2. In the repository, open **Settings → Pages** and set Source to **GitHub Actions**. The CI/CD workflow then
+   publishes the app each time the tests pass on `main`. (A fork without the workflow can use **Deploy from a
+   branch**, branch `main`, folder `/ (root)`.)
 3. Open `https://<your-user>.github.io/<repo>/` on your phone.
    - **iPhone**: Safari → Share → **Add to Home Screen**.
    - **Android**: Chrome menu → **Install app**.
@@ -157,6 +159,11 @@ npm install                      # imapflow for the bridge, hoodiecrow-imap for 
 npm test                         # statement readers, the bridge, and the Yahoo flow end to end
 python3 tests/make_fixtures.py   # rebuild the PDFs (needs reportlab and pypdf)
 ```
+
+GitHub runs the same tests on Node 20 and 22 for every push to `main` and every pull request, then
+publishes the app to GitHub Pages once the tests on `main` pass (`.github/workflows/ci-cd.yml`). For that,
+set **Settings → Pages → Source** to **GitHub Actions** once. The mail bridge deploys through Vercel's own
+GitHub link: every push to `main` updates it, and every pull request gets a preview.
 
 To run the bridge on your computer against a test IMAP server, set `KOSH_BRIDGE_TEST_IMAP=host:port`;
 it points every mailbox at that plain IMAP server and is ignored on Vercel.
