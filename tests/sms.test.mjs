@@ -102,6 +102,8 @@ test('pasting one bank text saves the spend', async () => {
 });
 
 test("importing the Shortcut's file adds spends and bills once, matches cards, and can be undone", async () => {
+  // Start without the earlier tests' spends (a card spend saved before its card is added now counts on that card).
+  for (const x of store.all('spends')) store.del('spends', x.id);
   const card = store.put('cards', { issuerId: 'hdfc', issuer: 'HDFC Bank', name: 'Millennia', last4: '1234' });
   const file = [
     '=== Kosh SMS ===', '2026-12-16T10:00:00+05:30', 'Spent Rs.1,250.00 On HDFC Bank Card 1234 At SWIGGY On 2026-12-16:09:59:01',

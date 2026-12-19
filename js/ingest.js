@@ -3,6 +3,7 @@
 import * as store from './store.js';
 import { issuerById, issuerByName, issuerFromText, catalogById } from './data/catalog.js';
 import { today, toDate, inr, fmtDate, sum, diffDays } from './util.js';
+import { matchCard } from './insights.js';
 
 const lc = (s) => String(s || '').trim().toLowerCase();
 const squash = (s) => lc(s).replace(/[^a-z0-9]/g, '');
@@ -289,23 +290,61 @@ function applyBank(r, meta, applied) {
 const accName = (r) => (r.last4 ? `${r.bank || 'account'} ••${r.last4}` : r.bank || '');
 const balNote = (acc, date) => (acc?.value != null && acc.asOf === date && acc.balFrom === 'text' ? `; balance ${inr(acc.value, { dec: true })}` : '');
 
+// ---------- the same payment from two places ----------
+// A payment often reaches Kosh twice: as a bank text and as the bank's alert e-mail (and a card spend a third
+// time, as a line in the card's statement; insights.txnsAll counts those once). The text and the e-mail are
+// worded differently, so they are matched on what they share: money in or out, the amount, the day (one day
+// apart at most), the account or card ending and the bank where both say, and the bank's reference number
+// where both have one. Only a record from another source matches, and each record matches one from each
+// other source at most, so two equal payments on one day stay two. Two texts never match each other.
+const GENERIC = new Set(['upi payment', 'card spend', 'money in', 'cash withdrawal']);
+const generic = (d) => !d || GENERIC.has(lc(d));
+function endingsFit(a, b) {
+  if (!a || !b) return true;
+  return sameEnding(a, b);
+}
+function findTwin(r, date, meta, cr) {
+  if (!meta.source) return null;
+  const k = bankKey(r.bank);
+  const fit = store.all('spends').filter((x) => !!x.cr === cr && x.key !== r.key && x.source && x.source !== meta.source
+    && !(x.twinFrom || []).includes(meta.source)
+    && x.amount === r.amount && Math.abs(diffDays(x.date, date) ?? 99) <= 1
+    && endingsFit(x.last4, r.last4) && (x.last4 || r.last4 || (k && bankKey(x.bank) === k))
+    && (!k || !bankKey(x.bank) || bankKey(x.bank) === k)
+    && (!x.ref || !r.ref || x.ref === r.ref));
+  if (fit.length <= 1) return fit[0] || null;
+  // More than one could be it: the same reference, then the same day, then the same payee.
+  return fit.find((x) => x.ref && x.ref === r.ref) || fit.find((x) => x.date === date && squash(x.desc) === squash(r.desc))
+    || fit.find((x) => x.date === date) || fit[0];
+}
+// Keep one record, with the most each source told: a payee's name over "UPI payment", the longer ending,
+// the bank, the reference. Undo puts the record back as it was.
+function mergeTwin(twin, r, meta, applied) {
+  const part = { twinFrom: [...(twin.twinFrom || []), meta.source] };
+  if (generic(twin.desc) && !generic(r.desc)) { part.desc = r.desc; if (!twin.cr && twin.cat !== 'transfer' && r.cat) part.cat = r.cat; }
+  if (r.last4 && (!twin.last4 || (digits(r.last4).length > digits(twin.last4).length && sameEnding(twin.last4, r.last4)))) part.last4 = r.last4;
+  if (!twin.bank && r.bank) { part.bank = r.bank; part.issuerId = r.issuerId; }
+  if (!twin.ref && r.ref) part.ref = r.ref;
+  const prev = Object.fromEntries(Object.keys(part).map((k) => [k, twin[k]]));
+  const o = store.put('spends', { ...twin, ...part });
+  applied.push({ col: 'spends', id: o.id, created: false, prev });
+  // A balance only one of them gave still brings the account up to date (the amount is not moved twice).
+  if (r.balance != null && !o.cardId) moveBalance({ ...r, last4: o.last4, bank: o.bank, date: r.date || o.date }, meta, applied, 0);
+  return o;
+}
+
 // ---------- one spend from a bank or card alert (SMS) ----------
 function applySpend(r, meta, applied) {
-  let cardId;
-  if (r.via === 'card' && r.last4) {
-    const cards = store.all('cards').filter((c) => c.last4 && String(c.last4).slice(-4) === String(r.last4).slice(-4));
-    const card = cards.find((c) => !r.issuerId || !c.issuerId || c.issuerId === r.issuerId || c.issuerId === 'other') || null;
-    cardId = card?.id;
-  }
+  const cardId = r.via === 'card' ? matchCard(r.issuerId, r.last4)?.id : undefined;
   const date = r.date || meta.date || today();
-  // The same spend often comes twice: as a text and as the bank's alert e-mail. Their wording differs, so match
-  // on amount, card or account ending and day, and only across sources (two equal spends in one day by text stay two).
-  const twin = store.all('spends').find((x) => !x.cr && x.key !== r.key && x.source && meta.source && x.source !== meta.source
-    && x.amount === r.amount && (x.last4 || null) === (r.last4 || null) && Math.abs(diffDays(x.date, date) ?? 99) <= 1);
-  if (twin) return `${inr(twin.amount, { dec: true })} at ${twin.desc} was already saved`;
+  const twin = findTwin(r, date, meta, false);
+  if (twin) {
+    const o = mergeTwin(twin, r, meta, applied);
+    return `${inr(o.amount, { dec: true })} at ${o.desc} was already saved`;
+  }
   const [o] = upsert('spends', (x) => x.key === r.key, {
     key: r.key, date, amount: r.amount, desc: r.desc, cat: r.cat || 'other', cr: false, upi: r.upi,
-    via: r.via, issuerId: r.issuerId, bank: r.bank, last4: r.last4, cardId, available: r.available, source: meta.source, docId: meta.docId,
+    via: r.via, issuerId: r.issuerId, bank: r.bank, last4: r.last4, cardId, available: r.available, ref: r.ref, source: meta.source, docId: meta.docId,
   }, applied);
   const acc = cardId ? null : moveBalance({ ...r, date }, meta, applied, -r.amount);
   const where = cardId ? `card ••${r.last4}` : accName(r);
@@ -315,12 +354,14 @@ function applySpend(r, meta, applied) {
 // ---------- money into a bank account (SMS) ----------
 function applyCredit(r, meta, applied) {
   const date = r.date || meta.date || today();
-  const twin = store.all('spends').find((x) => x.cr && x.key !== r.key && x.source && meta.source && x.source !== meta.source
-    && x.amount === r.amount && (x.last4 || null) === (r.last4 || null) && Math.abs(diffDays(x.date, date) ?? 99) <= 1);
-  if (twin) return `${inr(twin.amount, { dec: true })} from ${twin.desc} was already saved`;
+  const twin = findTwin(r, date, meta, true);
+  if (twin) {
+    const o = mergeTwin(twin, r, meta, applied);
+    return `${inr(o.amount, { dec: true })} from ${o.desc} was already saved`;
+  }
   const [o] = upsert('spends', (x) => x.key === r.key, {
     key: r.key, date, amount: r.amount, desc: r.desc, cat: 'income', cr: true, via: r.via, issuerId: r.issuerId, bank: r.bank,
-    last4: r.last4, source: meta.source, docId: meta.docId,
+    last4: r.last4, ref: r.ref, source: meta.source, docId: meta.docId,
   }, applied);
   const acc = moveBalance({ ...r, date }, meta, applied, r.amount);
   return `${inr(o.amount, { dec: true })} in from ${o.desc}${r.last4 ? ' · ' + accName(r) : ''}, ${fmtDate(o.date)}${balNote(acc, date)}`;
