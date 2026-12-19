@@ -108,7 +108,7 @@ export function CardPage({ id }) {
           action=${html`<${Btn} small icon="edit" onClick=${() => openRatesForm(card)}>Rates</${Btn}>`}>
           ${rates.length ? html`<${List}>${rates.slice(0, 8).map(({ c, r }) => html`<${Row} icon=${CAT_ICON[c.id] || 'tag'} title=${c.label} sub=${r.n || (r.src === 'yours' ? 'Your rate' : '')} right=${`${r.r}%`} />`)}</${List}>`
             : html`<p class="muted">No rates yet. Pick the card from Kosh's list in Edit, or set your own rates.</p>`}
-          ${cat?.perks?.length > 0 && html`<div class="panel" style="margin-top:10px"><h3 style="margin-bottom:6px">Perks</h3><ul class="plain">${cat.perks.map((p) => html`<li>${p}</li>`)}</ul></div>`}
+          ${(cat?.perks?.length > 0 || cat?.cashback) && html`<div class="panel" style="margin-top:10px"><h3 style="margin-bottom:6px">Perks</h3><ul class="plain">${cat.cashback && html`<li>Rewards paid as: ${cat.cashback}</li>`}${(cat.perks || []).map((p) => html`<li>${p}</li>`)}</ul></div>`}
           <div class="dl">
             ${cat?.src && html`<a class="btn sm" href=${cat.src} target="_blank" rel="noopener noreferrer"><${Icon} name="external" size=${16} />Bank's card page</a>`}
             <a class="btn sm ghost" href=${offersSearchUrl(card.issuer, `${card.issuer} ${card.name}`)} target="_blank" rel="noopener noreferrer"><${Icon} name="search" size=${16} />Search current offers</a>

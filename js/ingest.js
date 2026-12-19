@@ -172,8 +172,14 @@ function applySpend(r, meta, applied) {
     const card = cards.find((c) => !r.issuerId || !c.issuerId || c.issuerId === r.issuerId || c.issuerId === 'other') || null;
     cardId = card?.id;
   }
+  const date = r.date || meta.date || today();
+  // The same spend often comes twice: as a text and as the bank's alert e-mail. Their wording differs, so match
+  // on amount, card or account ending and day, and only across sources (two equal spends in one day by text stay two).
+  const twin = store.all('spends').find((x) => x.key !== r.key && x.source && meta.source && x.source !== meta.source
+    && x.amount === r.amount && (x.last4 || null) === (r.last4 || null) && Math.abs(diffDays(x.date, date) ?? 99) <= 1);
+  if (twin) return `${inr(twin.amount, { dec: true })} at ${twin.desc} was already saved`;
   const [o] = upsert('spends', (x) => x.key === r.key, {
-    key: r.key, date: r.date || meta.date || today(), amount: r.amount, desc: r.desc, cat: r.cat || 'other', cr: false,
+    key: r.key, date, amount: r.amount, desc: r.desc, cat: r.cat || 'other', cr: false, upi: r.upi,
     via: r.via, issuerId: r.issuerId, bank: r.bank, last4: r.last4, cardId, available: r.available, source: meta.source, docId: meta.docId,
   }, applied);
   const where = cardId ? `card ••${r.last4}` : r.last4 ? `${r.bank || 'account'} ••${r.last4}` : r.bank || '';
