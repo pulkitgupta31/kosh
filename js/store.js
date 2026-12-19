@@ -118,6 +118,12 @@ async function run(key) {
     emit();
   }
 }
+// Resolves once every change so far has been written (or failed to be). → true if all were saved
+export async function settled(timeout = 15000) {
+  const end = Date.now() + timeout;
+  while ((pending.size || running.size) && Date.now() < end) await sleep(40);
+  return !pending.size && !running.size && !status.error;
+}
 const busy = (col, id) => pending.has(col + '/' + id) || running.has(col + '/' + id);
 
 // ---------- backends ----------

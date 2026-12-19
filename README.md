@@ -121,13 +121,37 @@ Inside Claude, Kosh reads the one Gmail connected to Claude. To include other ma
 forwarding rule in each of them for mail from your banks, card issuers, insurers, CAMS, KFintech and EPFO,
 sending it to that Gmail.
 
-## Bank texts on iPhone (about five minutes)
+## Bank texts on iPhone (about ten minutes)
 
-Kosh cannot read your messages itself, and a Shortcut cannot hand them straight to the Home Screen copy of
-Kosh. So a Shortcut saves each bank text to a file in iCloud Drive, and you open that file in Kosh now and
-then. Kosh adds what is new and skips texts it already has, so open the same file as often as you like.
+Kosh cannot read your messages itself. So a Shortcut on your iPhone passes each bank text on as it arrives:
+it sends the text to a small **texts inbox** on your own mail bridge, and Kosh collects whatever is waiting
+each time you open it (or tap **Inbox → Bank texts → Check for new texts**). Nothing to import by hand.
+The Shortcut also keeps every text in a file in iCloud Drive, as a backup you can import yourself.
 
-**Make the automation** (iOS 17 or later), in the **Shortcuts** app:
+### 1. Give the bridge somewhere to keep texts (once)
+
+The texts inbox is `api/sms.js`, part of the same Vercel project as the mail bridge
+(see [Yahoo, AOL and iCloud Mail](#yahoo-aol-and-icloud-mail-your-own-mail-bridge-about-ten-minutes) to
+deploy it), and it uses the same `KOSH_BRIDGE_KEY`. Texts wait there in a small Redis database from the
+Vercel Marketplace. Upstash Redis has a free plan that is plenty for this.
+
+1. In Vercel, open the bridge's project → **Storage** → **Create Database** (or **Browse Marketplace**) →
+   **Upstash** → **Redis**. Pick the free plan and the region nearest you (Mumbai if it is offered).
+2. Connect the database to the bridge's project, for all environments. Vercel adds `KV_REST_API_URL` and
+   `KV_REST_API_TOKEN` to the project's environment variables by itself. (If you link an Upstash database
+   by hand instead, `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` work too.)
+3. **Deployments → … → Redeploy**, so the bridge picks the new variables up.
+4. Open `https://your-kosh.vercel.app/api/sms` in a browser. It should say `"ready":true` and
+   `"storage":true`.
+5. In Kosh, check **Settings → Yahoo, AOL and iCloud** has your bridge address and key. Kosh collects texts
+   from the same bridge, even if you do not read any Yahoo, AOL or iCloud mailbox.
+
+The inbox keeps only texts Kosh reads as bank alerts: anything else the Shortcut sends (a friend's message
+that happens to say `Rs`) is dropped on arrival. Each text is deleted as soon as Kosh has saved it on your
+phone, and after 30 days if Kosh never collects it. Up to 1,000 texts can wait at once. Requests without the
+bridge key are refused, and the bridge never logs a text.
+
+### 2. Make the automation (iOS 17 or later), in the **Shortcuts** app
 
 1. **Automation → +** (or **New Automation**) → **Message**.
 2. Leave **Sender** empty. In **Message Contains**, type `Rs`. Choose **Run Immediately**, and turn off
@@ -139,10 +163,21 @@ then. Kosh adds what is new and skips texts it already has, so open the same fil
      **Sender**, you can put a line `From: ` followed by **Sender** just above it; Kosh uses it to tell
      banks apart.
 4. Add the action **Append to Text File**. Set it to append the **Text** from step 3 to the file
-   `kosh-sms.txt` in the **Shortcuts** folder of iCloud Drive, and turn on **Make New Line**.
-5. Tap **Done**. Make the same automation three more times, with **Message Contains** set to `INR`,
-   `debited` and `credited`, because banks word their texts differently. A text caught twice is only
-   imported once.
+   `kosh-sms.txt` in the **Shortcuts** folder of iCloud Drive, and turn on **Make New Line**. This is the
+   backup; keep it before the next action, so a text is saved even when the phone is offline.
+5. Add the action **Get Contents of URL**:
+   - URL: `https://your-kosh.vercel.app/api/sms` (your bridge's address, ending in `/api/sms`).
+   - Tap **Show More**. **Method**: **POST**.
+   - **Headers** → **Add new header**: key `X-Kosh-Key`, value your bridge key (`KOSH_BRIDGE_KEY`).
+   - **Request Body**: **JSON**. Add three **Text** fields: `text` set to **Shortcut Input** (**Content**),
+     `date` set to **Current Date** (ISO 8601, with the time), and, if your iPhone offers it, `from` set to
+     **Shortcut Input** (**Sender**).
+6. Tap **Done**. Make the same automation three more times, with **Message Contains** set to `INR`,
+   `debited` and `credited`, because banks word their texts differently. A text caught twice is kept once.
+   (Or make one Shortcut with steps 3 to 5 and have each automation run it.)
+
+To check it, open **Inbox → Bank texts** in Kosh after the next bank text: it says when it last checked and
+what came in. If the bridge cannot be reached, the text still waits in `kosh-sms.txt`.
 
 The saved file looks like this (made-up texts):
 
@@ -155,9 +190,10 @@ Spent Rs.1,250.00 On HDFC Bank Card 1234 At SWIGGY On 2026-12-18:20:15:33
 Sent Rs.450.00 From HDFC Bank A/C *5678 To AMIT VERMA On 18/12/26 Ref 600000000001
 ```
 
-**Bring the texts into Kosh**: **Inbox → Bank texts → Import texts file**, then **Browse → iCloud Drive →
-Shortcuts → kosh-sms.txt**. Card spends are matched to your cards by their last four digits and show on the
-card under **Since the last bill**, and every spend counts in **Spending** on Home until the statement with
+**The backup file**: to bring in texts the bridge missed, **Inbox → Bank texts → Import texts file**, then
+**Browse → iCloud Drive → Shortcuts → kosh-sms.txt**. Texts Kosh already has are skipped.
+
+However they arrive, card spends are matched to your cards by their last four digits and show on the card under **Since the last bill**, and every spend counts in **Spending** on Home until the statement with
 it is imported. Bill texts add the bill and its due date. **Undo** on the Inbox entry removes what that
 import added. You can also paste one or more texts in **Inbox → Paste text** (put a blank line between texts).
 
@@ -190,8 +226,10 @@ a new one with the next text.
 - PDF unlock details and mail sign-ins stay on the device (`localStorage`), never in the synced data.
 - Self-hosted, nothing leaves your phone except requests to Google, Microsoft, your own mail bridge (if you
   add Yahoo, AOL or iCloud) and (if you tap **Update fund prices**) mfapi.in.
-- The mail bridge stores nothing. Its key, its address and each app password stay on your phone, and are
+- The mail bridge stores no mail. Its key, its address and each app password stay on your phone, and are
   sent to the bridge with each request over https.
+- The texts inbox on the bridge holds bank texts only until Kosh collects them (30 days at most), in the
+  Upstash database on your own Vercel account. Texts that are not bank alerts are never kept.
 - Inside Claude, your records are stored privately in your Claude account. Only documents you choose to
   have Claude read, and the names of your cards when you ask Claude to find offers, are sent to Claude.
 - **Settings → Backup** downloads everything as one file, optionally locked with a passphrase
@@ -263,7 +301,7 @@ After changing any file, bump `VERSION` in `sw.js` so installed copies pick up t
 |---|---|
 | `js/parse` | PDF text, password guesses, readers for each statement type, Claude extraction |
 | `js/mail` | Gmail connector (Claude), Gmail and Outlook APIs and the mail bridge client (self-hosted), search queries, sync |
-| `api` | The mail bridge, a Vercel function that reads Yahoo, AOL and iCloud Mail over IMAP (imapflow, MIT) |
+| `api` | The mail bridge, a Vercel function that reads Yahoo, AOL and iCloud Mail over IMAP (imapflow, MIT), and the texts inbox (`sms.js`) |
 | `js/pages` | One file per screen |
 | `js/data` | Card catalog, categories, sample data |
 | `vendor` | Preact 10.29.8 and hooks (MIT), htm 3.1.1 (Apache-2.0), PDF.js 5.4.624 (Apache-2.0) |

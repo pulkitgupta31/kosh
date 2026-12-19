@@ -5,6 +5,7 @@ import { inClaude } from './platform.js';
 import { restoreHot, pushSnapshot } from './hot.js';
 import { Overlays, Icon, toast, Btn } from './ui.js';
 import { handleRedirect } from './mail/oauth.js';
+import { checkTexts, textsLine } from './sms-inbox.js';
 import { Home } from './pages/home.js';
 import { Cards, CardPage } from './pages/cards.js';
 import { Offers } from './pages/offers.js';
@@ -97,6 +98,12 @@ function App() {
   </div>`;
 }
 
+// Bank texts waiting on your bridge (self-hosted only): collected quietly, with a toast when something is new.
+function autoTexts() {
+  if (inClaude) return;
+  checkTexts({ auto: true }).then((r) => { const line = textsLine(r); if (line) toast(line, 'good', 5000); }).catch(() => {});
+}
+
 async function start(hotData) {
   restoreHot(hotData || {});
   let oauth = null;
@@ -105,7 +112,8 @@ async function start(hotData) {
   }
   render(html`<${App} />`, document.getElementById('app'));
   pushSnapshot();
-  store.init();
+  store.init().then(autoTexts);
+  if (!inClaude) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoTexts(); });
   if (oauth?.error) setTimeout(() => toast(oauth.error, 'bad', 5000), 300);
   if (oauth?.account) setTimeout(() => toast(`Connected ${oauth.account.email}`, 'good'), 300);
   if (!inClaude && 'serviceWorker' in navigator && location.protocol === 'https:') {
