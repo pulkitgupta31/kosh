@@ -13,7 +13,7 @@ import { splitMessages, parseBankSms } from '../parse/sms.js';
 import { TXN_CATS } from '../data/categories.js';
 import { parseText } from '../parse/index.js';
 import { KIND_LABEL } from '../parse/detect.js';
-import { canApply } from '../ingest.js';
+import { canApply, pairTransfers } from '../ingest.js';
 import { POLICY_TYPES } from '../data/categories.js';
 import { SPEND_CATS } from '../data/catalog.js';
 import { CYCLE_OPTS, FREQ_OPTS, LOAN_TYPES } from '../forms.js';
@@ -289,27 +289,34 @@ function BankTexts() {
   const [busy, setBusy] = useState(false);
   const spends = store.all('spends').sort(by((x) => x.date || '', -1));
   const month = today().slice(0, 7);
-  const thisMonth = spends.filter((x) => (x.date || '').startsWith(month));
+  const thisMonth = spends.filter((x) => (x.date || '').startsWith(month) && !x.cr && x.cat !== 'transfer');
+  const accounts = store.all('holdings').filter((h) => h.kind === 'bank' && h.balFrom === 'text').sort(by((h) => h.asOf || '', -1));
   const pick = async (files) => {
     setBusy(true);
     try { toast(bankTextsToast(await importBankTextsFile(files[0])), 'good', 6000); } catch (e) { toast(errText(e), 'bad', 6000); }
     setBusy(false);
   };
   const remove = async (x) => {
-    if (!(await confirmBox({ title: 'Delete this spend?', body: `${inr(x.amount, { dec: true })} at ${x.desc}, ${fmtDate(x.date)}. Importing the same text again will not bring it back.`, ok: 'Delete', danger: true }))) return;
+    const what = x.cr ? `${inr(x.amount, { dec: true })} from ${x.desc}` : `${inr(x.amount, { dec: true })} at ${x.desc}`;
+    if (!(await confirmBox({ title: x.cr ? 'Delete this money in?' : 'Delete this spend?', body: `${what}, ${fmtDate(x.date)}. Importing the same text again will not bring it back. Account balances stay as they are.`, ok: 'Delete', danger: true }))) return;
     store.del('spends', x.id);
+    pairTransfers();
   };
+  const sub = (x) => [fmtDate(x.date), x.cat === 'transfer' ? (x.cr ? 'Transfer in' : 'Transfer out') : x.cr ? 'Money in' : TXN_CATS[x.cat] || 'Other',
+    x.last4 ? `${x.via === 'card' ? 'card' : x.bank || 'account'} ••${x.last4}` : x.bank].filter(Boolean).join(' · ');
   return html`<div class="panel">
-    <p style="margin-top:0">Card spends, UPI payments and card bills from your bank's texts. On iPhone, a Shortcut saves each bank text to a file in iCloud Drive (the steps are in Kosh's README). Choose that file here now and then: Kosh adds what is new and skips texts it already has.</p>
+    <p style="margin-top:0">Card spends, UPI payments, money in, account balances and card bills from your bank's texts. On iPhone, a Shortcut saves each bank text to a file in iCloud Drive (the steps are in Kosh's README). Choose that file here now and then: Kosh adds what is new and skips texts it already has.</p>
     <div class="btns">
       <${FilePick} kind="primary" icon="file" accept=".txt,text/plain" multiple=${false} onFiles=${pick}>${busy ? 'Reading…' : 'Import texts file'}</${FilePick}>
       <${Btn} icon="file" onClick=${openPaste}>Paste texts</${Btn}>
     </div>
+    ${accounts.length > 0 && html`<div class="hr"></div>
+      <p class="muted small">Account balances from the latest texts</p>
+      <${List}>${accounts.map((h) => html`<${Row} key=${h.id} icon="landmark" title=${h.name} sub=${`As of ${fmtDate(h.asOf)}`} right=${inr(h.value, { dec: true })} />`)}</${List}>`}
     ${spends.length > 0 && html`<div class="hr"></div>
-      <p class="muted small">${thisMonth.length} this month, ${inr(sum(thisMonth, (x) => x.amount))}. Tap one to delete it.</p>
-      <${List}>${spends.slice(0, 8).map((x) => html`<${Row} key=${x.id} icon="tag" title=${x.desc}
-        sub=${[fmtDate(x.date), TXN_CATS[x.cat] || 'Other', x.last4 ? `${x.via === 'card' ? 'card' : x.bank || 'account'} ••${x.last4}` : x.bank].filter(Boolean).join(' · ')}
-        right=${inr(x.amount, { dec: true })} onClick=${() => remove(x)} />`)}</${List}>`}
+      <p class="muted small">${thisMonth.length} spent this month, ${inr(sum(thisMonth, (x) => x.amount))}. Tap one to delete it.</p>
+      <${List}>${spends.slice(0, 8).map((x) => html`<${Row} key=${x.id} icon=${x.cat === 'transfer' ? 'link' : x.cr ? 'trend' : 'tag'} title=${x.desc}
+        sub=${sub(x)} right=${`${x.cr ? '+' : ''}${inr(x.amount, { dec: true })}`} onClick=${() => remove(x)} />`)}</${List}>`}
   </div>`;
 }
 
@@ -333,6 +340,9 @@ const REVIEW = {
   offer: [F('issuer', 'Bank'), F('title', 'Offer', { required: true, half: false }), F('value', 'Benefit'), F('validTill', 'Valid till', { type: 'date' }),
     F('category', 'Spend type', { type: 'select', options: SPEND_CATS.map((c) => ({ value: c.id, label: c.label })) })],
   bank: [F('bank', 'Bank'), F('account', 'Account (last 4)'), F('closing', 'Balance', { type: 'money', required: true }), F('asOf', 'As of', { type: 'date' })],
+  credit: [F('desc', 'From', { required: true }), F('amount', 'Amount', { type: 'money', required: true }), F('date', 'Date', { type: 'date', required: true }),
+    F('bank', 'Bank'), F('last4', 'Account (last 4)', { type: 'tel', required: true }), F('balance', 'Balance after', { type: 'money' })],
+  balance: [F('bank', 'Bank'), F('last4', 'Account (last 4)', { type: 'tel', required: true }), F('balance', 'Balance', { type: 'money', required: true }), F('date', 'As of', { type: 'date' })],
   spend: [F('desc', 'Paid to', { required: true }), F('amount', 'Amount', { type: 'money', required: true }), F('date', 'Date', { type: 'date', required: true }),
     F('cat', 'Category', { type: 'select', options: Object.entries(TXN_CATS).map(([value, label]) => ({ value, label })) }), F('last4', 'Card or account (last 4)', { type: 'tel' })],
 };

@@ -4,7 +4,8 @@ import * as store from '../store.js';
 import { Section, Row, List, Stat, SegBar, Bars } from '../ui.js';
 import { netWorth, subsMonthly, activeSubs, epfTotal, openCards, cardInfo, isInvestment, holdingValue } from '../insights.js';
 import { loanName, cardName } from '../agenda.js';
-import { inr, today, sum, perMonth } from '../util.js';
+import { inr, today, sum, perMonth, fmtDate, by } from '../util.js';
+import { openHoldingForm } from '../forms.js';
 import { PageHead } from './common.js';
 
 export function Money() {
@@ -22,6 +23,8 @@ export function Money() {
   const epf = epfTotal();
   const count = (col) => store.all(col).length;
   const inv = store.all('holdings').filter(isInvestment);
+  const banks = store.all('holdings').filter((h) => h.kind === 'bank').sort(by((h) => Number(h.value) || 0, -1));
+  const FROM = { text: 'bank text', statement: 'statement', manual: 'typed in' };
   return html`
     <${PageHead} title="Net worth" sub="Everything you own, minus everything you owe" />
     <div class="stats">
@@ -43,6 +46,12 @@ export function Money() {
 
     ${commit.length > 0 && html`<${Section} title="Every month" sub=${`${inr(sum(commit, (x) => x.value))} goes out before you spend anything`}>
       <div class="panel"><${Bars} colLabel="A month" rows=${commit} /></div>
+    </${Section}>`}
+
+    ${banks.length > 0 && html`<${Section} title="Bank accounts" sub=${inr(sum(banks, (h) => Number(h.value) || 0))}>
+      <${List}>${banks.map((h) => html`<${Row} key=${h.id} icon="landmark" title=${h.name}
+        sub=${[h.asOf && `As of ${fmtDate(h.asOf)}`, FROM[h.balFrom] && `from a ${FROM[h.balFrom]}`.replace('from a typed in', 'typed in')].filter(Boolean).join(', ')}
+        right=${inr(h.value, { dec: true })} onClick=${() => openHoldingForm(h)} />`)}</${List}>
     </${Section}>`}
 
     <${Section} title="Sections">

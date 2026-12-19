@@ -80,7 +80,7 @@ export function netWorth(t = today()) {
 }
 
 // ---------- spending (card statements and bank texts) ----------
-const NOT_SPEND = new Set(['payment', 'transfer', 'investment']);
+const NOT_SPEND = new Set(['payment', 'transfer', 'investment', 'income']);
 // The last day each card's imported statements cover: spends from bank texts up to then are already in them.
 function coveredTill() {
   const m = new Map();

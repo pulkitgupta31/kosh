@@ -4,7 +4,7 @@ export const TXN_CATS = {
   food: 'Food & dining', groceries: 'Groceries', shopping: 'Shopping', travel: 'Travel', cabs: 'Cabs', fuel: 'Fuel',
   bills: 'Bills & utilities', entertainment: 'Entertainment', health: 'Health & fitness', education: 'Education',
   insurance: 'Insurance', rent: 'Rent', emi: 'EMI & loans', cash: 'Cash', fees: 'Fees & charges', investment: 'Investments',
-  transfer: 'Transfers', payment: 'Card payment', other: 'Other',
+  transfer: 'Transfers', payment: 'Card payment', income: 'Money in', other: 'Other',
 };
 
 const RULES = [

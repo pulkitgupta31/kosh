@@ -185,15 +185,16 @@ function seenTexts() {
   return seen;
 }
 
-// The file the iPhone Shortcut keeps in iCloud Drive (or several texts pasted together). Every new spend
-// and card bill in it is saved; texts already imported and texts that are not bank alerts are skipped.
-// One Inbox entry sums it up and can undo the lot. → {doc|null, spends, bills, same, other}
+// The file the iPhone Shortcut keeps in iCloud Drive (or several texts pasted together). Every new spend,
+// money in, account balance and card bill in it is saved; texts already imported and texts that are not bank
+// alerts are skipped. One Inbox entry sums it up and can undo the lot.
+// → {doc|null, spends, credits, balances, transfers, bills, same, other}
 export async function importBankTexts(text, meta = {}) {
   const msgs = splitMessages(text);
   const seen = seenTexts();
   const docId = 'd' + uid();
-  const n = { spends: 0, bills: 0, same: 0, other: 0, failed: 0 };
-  const applied = [], keys = [], amounts = [];
+  const n = { spends: 0, credits: 0, balances: 0, transfers: 0, bills: 0, same: 0, other: 0, failed: 0 };
+  const applied = [], keys = [], amounts = [], inAmounts = [];
   for (const m of msgs) {
     const r = parseBankSms(m.text, { date: m.date, from: m.from });
     if (!r) { n.other++; continue; }
@@ -203,18 +204,26 @@ export async function importBankTexts(text, meta = {}) {
       const res = applyParsed(r, { source: 'sms', date: m.date || r.date || today(), from: m.from || undefined, docId });
       applied.push(...res.applied);
       keys.push(r.key);
-      if (r.kind === 'spend') { n.spends++; amounts.push(r.amount); } else n.bills++;
+      if (r.kind === 'spend') { n.spends++; amounts.push(r.amount); } else if (r.kind === 'credit') { n.credits++; inAmounts.push(r.amount); }
+      else if (r.kind === 'balance') n.balances++; else n.bills++;
     } catch {
       n.failed++;
     }
   }
   if (!keys.length) return { doc: null, ...n };
-  const summary = [
+  // Transfers between your own accounts found by this import, old spends included (each pair counted once).
+  const mine = new Set(applied.filter((a) => a.col === 'spends').map((a) => a.id));
+  n.transfers = store.all('spends').filter((x) => x.cr && x.transferWith && (mine.has(x.id) || mine.has(x.transferWith))).length;
+  const list = [
     n.spends && `${n.spends} spend${n.spends === 1 ? '' : 's'} (${inr(sum(amounts), { dec: true })})`,
+    n.credits && `${n.credits} money in (${inr(sum(inAmounts), { dec: true })})`,
+    n.balances && `${n.balances} balance${n.balances === 1 ? '' : 's'}`,
     n.bills && `${n.bills} card bill${n.bills === 1 ? '' : 's'}`,
-  ].filter(Boolean).join(' and ') + ' from bank texts';
+  ].filter(Boolean);
+  const summary = (list.length > 1 ? list.slice(0, -1).join(', ') + ' and ' + list.at(-1) : list[0]) + ' from bank texts'
+    + (n.transfers ? `; ${n.transfers} transfer${n.transfers === 1 ? '' : 's'} between your own accounts` : '');
   const doc = store.put('docs', {
-    id: docId, name: meta.name || 'Bank texts', source: 'sms', date: today(), kind: n.spends ? 'spend' : 'cc', status: 'applied',
+    id: docId, name: meta.name || 'Bank texts', source: 'sms', date: today(), kind: n.spends ? 'spend' : n.credits ? 'credit' : n.balances ? 'balance' : 'cc', status: 'applied',
     summary, appliedTo: applied, smsKeys: keys, appliedAt: Date.now(),
   });
   return { doc, ...n };

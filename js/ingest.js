@@ -155,14 +155,86 @@ function applyOffer(r, meta, applied) {
   return `Offer: ${o.title}`;
 }
 
-// ---------- bank balance ----------
-function applyBank(r, meta, applied) {
-  const [o] = upsert('holdings', (h) => h.kind === 'bank' && lc(h.bank) === lc(r.bank) && h.account === r.account, {
-    kind: 'bank', name: `${r.bank || 'Bank'} savings${r.account ? ' ••' + r.account : ''}`, bank: r.bank, account: r.account,
-    value: r.closing, asOf: r.asOf || meta.date || today(), source: 'statement',
-  }, applied);
-  return `${o.name}: ${inr(r.closing)}`;
+// ---------- bank accounts ----------
+// A bank's short name for matching: the card issuer id where Kosh knows the bank ("hdfc"), else its first word.
+function bankKey(name) {
+  const n = String(name || '').trim();
+  if (!n) return '';
+  const i = issuerFromText(n, '');
+  if (i && i.id !== 'other') return i.id;
+  if (/state bank/i.test(n)) return 'sbi';
+  return squash(n.split(/\s+/)[0]);
 }
+const digits = (s) => String(s || '').replace(/\D/g, '');
+// Does a saved account number (any number of its last digits) end the same way as the digits a text shows?
+function sameEnding(saved, shown) {
+  const a = digits(saved), b = digits(shown);
+  if (a.length < 3 || b.length < 3) return false;
+  const n = Math.min(a.length, b.length, 4);
+  return a.slice(-n) === b.slice(-n);
+}
+// The bank account (a 'bank' holding) a text or statement is about: same ending, and the same bank where both
+// name one. Two accounts that both fit leave it unknown.
+export function findBankAccount(bank, last4) {
+  if (!last4) return null;
+  const k = bankKey(bank);
+  const fit = store.all('holdings').filter((h) => h.kind === 'bank' && sameEnding(h.account, last4)
+    && (!k || !bankKey(h.bank) || bankKey(h.bank) === k));
+  if (fit.length === 1) return fit[0];
+  const exact = fit.filter((h) => k && bankKey(h.bank) === k);
+  return exact.length === 1 ? exact[0] : null;
+}
+
+// A text moved money in or out of an account, or showed its balance: bring the account's balance up to date.
+// The balance the bank wrote in the text wins. Without one, the amount is added or taken off, but only when
+// the balance Kosh has is from before the text (a statement or a typed balance of the same day may already
+// include it). The previous balance is noted so that undoing the import puts it back.
+function moveBalance(r, meta, applied, delta) {
+  if (!r.last4 || r.via === 'card') return null;
+  const date = r.date || meta.date || today();
+  let acc = findBankAccount(r.bank, r.last4);
+  const created = !acc;
+  if (!acc) {
+    // A new account only from a text that says the balance and names the bank: a debit card's ending is not
+    // the account's, so it never makes one.
+    if (r.balance == null || !r.bank || r.via === 'debitcard' || r.via === 'atm') return null;
+    acc = store.put('holdings', { kind: 'bank', name: `${r.bank} ••${r.last4}`, bank: r.bank, account: r.last4, source: 'sms' });
+  }
+  const prev = { value: acc.value, asOf: acc.asOf, balFrom: acc.balFrom };
+  let part = null;
+  if (r.balance != null) {
+    if (created || !acc.asOf || date >= acc.asOf) part = { value: r.balance, asOf: date, balFrom: 'text' };
+  } else if (delta && acc.value != null && acc.asOf && (date > acc.asOf || (date === acc.asOf && acc.balFrom === 'text'))) {
+    part = { value: Math.round((Number(acc.value) + delta) * 100) / 100, asOf: date, balFrom: 'text' };
+  }
+  if (!part) {
+    if (created) applied.push({ col: 'holdings', id: acc.id, created: true });
+    return acc;
+  }
+  acc = store.put('holdings', { ...acc, ...part });
+  applied.push(created ? { col: 'holdings', id: acc.id, created: true } : { col: 'holdings', id: acc.id, created: false, prev });
+  return acc;
+}
+
+// ---------- bank balance from a statement ----------
+function applyBank(r, meta, applied) {
+  const asOf = r.asOf || meta.date || today();
+  const cur = findBankAccount(r.bank, r.account)
+    || store.all('holdings').find((h) => h.kind === 'bank' && lc(h.bank) === lc(r.bank) && (h.account || null) === (r.account || null));
+  // A text newer than the statement already has a later balance: keep it.
+  const newer = cur && cur.asOf && cur.asOf > asOf && cur.value != null;
+  const fields = clean({
+    kind: 'bank', name: cur?.name || `${r.bank || 'Bank'} savings${r.account ? ' ••' + r.account : ''}`, bank: cur?.bank || r.bank,
+    account: cur?.account || r.account, value: newer ? cur.value : r.closing, asOf: newer ? cur.asOf : asOf,
+    balFrom: newer ? cur.balFrom : 'statement', source: cur?.source || 'statement',
+  });
+  const o = cur ? store.put('holdings', { ...cur, ...fields }) : store.put('holdings', fields);
+  applied.push(cur ? { col: 'holdings', id: o.id, created: false, prev: { value: cur.value, asOf: cur.asOf, balFrom: cur.balFrom } } : { col: 'holdings', id: o.id, created: true });
+  return `${o.name}: ${inr(r.closing)}${newer ? ` (a bank text from ${fmtDate(cur.asOf)} is newer, so its ${inr(cur.value)} stays)` : ''}`;
+}
+
+const accName = (r) => (r.last4 ? `${r.bank || 'account'} ••${r.last4}` : r.bank || '');
+const balNote = (acc, date) => (acc?.value != null && acc.asOf === date && acc.balFrom === 'text' ? `; balance ${inr(acc.value, { dec: true })}` : '');
 
 // ---------- one spend from a bank or card alert (SMS) ----------
 function applySpend(r, meta, applied) {
@@ -175,32 +247,98 @@ function applySpend(r, meta, applied) {
   const date = r.date || meta.date || today();
   // The same spend often comes twice: as a text and as the bank's alert e-mail. Their wording differs, so match
   // on amount, card or account ending and day, and only across sources (two equal spends in one day by text stay two).
-  const twin = store.all('spends').find((x) => x.key !== r.key && x.source && meta.source && x.source !== meta.source
+  const twin = store.all('spends').find((x) => !x.cr && x.key !== r.key && x.source && meta.source && x.source !== meta.source
     && x.amount === r.amount && (x.last4 || null) === (r.last4 || null) && Math.abs(diffDays(x.date, date) ?? 99) <= 1);
   if (twin) return `${inr(twin.amount, { dec: true })} at ${twin.desc} was already saved`;
   const [o] = upsert('spends', (x) => x.key === r.key, {
     key: r.key, date, amount: r.amount, desc: r.desc, cat: r.cat || 'other', cr: false, upi: r.upi,
     via: r.via, issuerId: r.issuerId, bank: r.bank, last4: r.last4, cardId, available: r.available, source: meta.source, docId: meta.docId,
   }, applied);
-  const where = cardId ? `card ••${r.last4}` : r.last4 ? `${r.bank || 'account'} ••${r.last4}` : r.bank || '';
-  return `${inr(o.amount, { dec: true })} at ${o.desc}${where ? ' · ' + where : ''}, ${fmtDate(o.date)}`;
+  const acc = cardId ? null : moveBalance({ ...r, date }, meta, applied, -r.amount);
+  const where = cardId ? `card ••${r.last4}` : accName(r);
+  return `${inr(o.amount, { dec: true })} at ${o.desc}${where ? ' · ' + where : ''}, ${fmtDate(o.date)}${balNote(acc, date)}`;
 }
 
-const APPLY = { spend: applySpend, cc: applyCC, cas: applyCAS, epf: applyEPF, insurance: applyInsurance, loan: applyLoan, sub: applySub, offer: applyOffer, bank: applyBank };
+// ---------- money into a bank account (SMS) ----------
+function applyCredit(r, meta, applied) {
+  const date = r.date || meta.date || today();
+  const twin = store.all('spends').find((x) => x.cr && x.key !== r.key && x.source && meta.source && x.source !== meta.source
+    && x.amount === r.amount && (x.last4 || null) === (r.last4 || null) && Math.abs(diffDays(x.date, date) ?? 99) <= 1);
+  if (twin) return `${inr(twin.amount, { dec: true })} from ${twin.desc} was already saved`;
+  const [o] = upsert('spends', (x) => x.key === r.key, {
+    key: r.key, date, amount: r.amount, desc: r.desc, cat: 'income', cr: true, via: r.via, issuerId: r.issuerId, bank: r.bank,
+    last4: r.last4, source: meta.source, docId: meta.docId,
+  }, applied);
+  const acc = moveBalance({ ...r, date }, meta, applied, r.amount);
+  return `${inr(o.amount, { dec: true })} in from ${o.desc}${r.last4 ? ' · ' + accName(r) : ''}, ${fmtDate(o.date)}${balNote(acc, date)}`;
+}
+
+// ---------- a balance-only text ----------
+function applyBalanceText(r, meta, applied) {
+  const acc = moveBalance({ ...r, date: r.date || meta.date || today() }, meta, applied, 0);
+  if (!acc) return `${accName(r)} balance ${inr(r.balance, { dec: true })}; add the account in Investments to keep it`;
+  return `${acc.name}: ${inr(acc.value, { dec: true })}`;
+}
+
+// ---------- transfers between your own accounts ----------
+// Money out of one of your accounts and the same amount into another of yours within a day is one transfer,
+// not spending and not income. Both texts reached your phone, so both accounts are yours. Pairs are made only
+// when each side has exactly one match, so two equal payments on one day stay as they are.
+const OWN = new Set(['account', 'upi']);
+const isOut = (x) => !x.cr && !x.cardId && OWN.has(x.via) && x.last4;
+const isIn = (x) => x.cr && x.last4;
+const otherAccount = (a, b) => !sameEnding(a.last4, b.last4) || (bankKey(a.bank) && bankKey(b.bank) && bankKey(a.bank) !== bankKey(b.bank));
+const near = (a, b) => a.amount === b.amount && Math.abs(diffDays(a.date, b.date) ?? 99) <= 1 && otherAccount(a, b);
+
+export function pairTransfers() {
+  const spends = store.all('spends');
+  const byId = new Map(spends.map((x) => [x.id, x]));
+  let unpaired = 0, paired = 0;
+  // A pair whose other half was deleted or undone goes back to what it was.
+  for (const x of spends) {
+    if (x.transferWith && !byId.has(x.transferWith)) {
+      byId.set(x.id, store.put('spends', { ...x, cat: x.catWas || (x.cr ? 'income' : 'other'), transferWith: undefined, catWas: undefined }));
+      unpaired++;
+    }
+  }
+  const free = () => [...byId.values()].filter((x) => !x.transferWith);
+  const ins = free().filter(isIn);
+  for (const c of ins) {
+    const outs = free().filter((d) => isOut(d) && near(d, c));
+    if (outs.length !== 1) continue;
+    const d = outs[0];
+    if (free().filter((x) => isIn(x) && near(d, x)).length !== 1) continue;
+    byId.set(d.id, store.put('spends', { ...d, catWas: d.cat, cat: 'transfer', transferWith: c.id }));
+    byId.set(c.id, store.put('spends', { ...c, catWas: c.cat, cat: 'transfer', transferWith: d.id }));
+    paired++;
+  }
+  return { paired, unpaired };
+}
+
+const APPLY = { spend: applySpend, credit: applyCredit, balance: applyBalanceText, cc: applyCC, cas: applyCAS, epf: applyEPF, insurance: applyInsurance, loan: applyLoan, sub: applySub, offer: applyOffer, bank: applyBank };
 export const canApply = (r) => !!(r && APPLY[r.kind]);
 
 // Returns {summary, applied:[{col, id, created}]}
 export function applyParsed(r, meta = {}) {
   if (!canApply(r)) throw new Error('Nothing to save from this document');
   const applied = [];
-  const summary = APPLY[r.kind](r, meta, applied);
+  let summary = APPLY[r.kind](r, meta, applied);
+  if (r.kind === 'spend' || r.kind === 'credit') {
+    pairTransfers();
+    if (applied.some((a) => a.col === 'spends' && store.get('spends', a.id)?.transferWith)) summary += ' (a transfer between your own accounts)';
+  }
   return { summary, applied };
 }
 
 // Remove what an import created (records it only updated stay as they are).
+// Records it updated get back what the import changed where it noted that (bank balances).
 export function undoApplied(applied = []) {
   let n = 0;
-  for (const a of applied) if (a.created && store.get(a.col, a.id)) { store.del(a.col, a.id); n++; }
+  for (const a of [...applied].reverse()) {
+    if (a.created && store.get(a.col, a.id)) { store.del(a.col, a.id); n++; }
+    else if (!a.created && a.prev && store.get(a.col, a.id)) store.patch(a.col, a.id, a.prev);
+  }
+  if (applied.some((a) => a.col === 'spends')) pairTransfers();
   return n;
 }
 
@@ -212,7 +350,8 @@ export function confident(r) {
   if (r.kind === 'cas') return (r.holdings || []).length > 0;
   if (r.kind === 'epf') return r.fromSms ? r.total != null : (r.employee || 0) + (r.employer || 0) > 0;
   if (r.kind === 'sub') return r.amount != null;
-  if (r.kind === 'spend') return r.amount != null && !!r.key;
+  if (r.kind === 'spend' || r.kind === 'credit') return r.amount != null && !!r.key;
+  if (r.kind === 'balance') return r.balance != null && !!r.last4;
   if (r.kind === 'offer') return !!r.value;
   return (r.confidence || 0) >= 0.75;
 }

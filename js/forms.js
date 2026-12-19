@@ -190,6 +190,8 @@ export function openHoldingForm(h = null, preset = {}) {
       { k: 'rate', label: 'Interest rate', type: 'percent', half: true, show: isFd },
       { k: 'start', label: 'Start date', type: 'date', half: true, show: isFd },
       { k: 'maturity', label: 'Maturity date', type: 'date', half: true, show: isFd },
+      { k: 'bank', label: 'Bank', half: true, placeholder: 'e.g. HDFC Bank', show: (v) => v.kind === 'bank' },
+      { k: 'account', label: 'Account number (last 4)', type: 'tel', half: true, show: (v) => v.kind === 'bank', hint: 'Bank texts with this ending keep the balance up to date' },
       { k: 'value', label: 'Current value', type: 'money', half: true, show: isValue },
       { k: 'asOf', label: 'Value as of', type: 'date', half: true, show: isValue },
       { k: 'cost', label: 'Amount invested', type: 'money', half: true, show: (v) => !isFd(v) && v.kind !== 'bank' && v.kind !== 'cash' },
@@ -199,6 +201,8 @@ export function openHoldingForm(h = null, preset = {}) {
     onSave=${(v) => {
       const o = { ...h, ...v, source: h?.source || 'manual' };
       if (isValue(v) && !o.asOf) o.asOf = today();
+      // A balance typed by hand is the newest one until the next bank text.
+      if (v.kind === 'bank' && (v.value !== h?.value || v.asOf !== h?.asOf)) o.balFrom = 'manual';
       if (isUnits(v) && o.units != null && o.nav != null) { o.value = o.units * o.nav; o.navDate = o.navDate || today(); }
       store.put('holdings', o);
       toast(h ? 'Saved' : 'Investment added', 'good');
