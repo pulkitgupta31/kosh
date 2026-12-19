@@ -68,7 +68,7 @@ export function splitMessages(fileText) {
 
 // The Shortcut's date line: ISO 8601 if the Shortcut was set up as the README says, else whatever the
 // phone's date format is ("19 Dec 2026 at 3:45 PM", "19/12/2026, 15:45").
-function headerDate(line) {
+export function headerDate(line) {
   const s = String(line || '').trim();
   if (!s || s.length > 60 || /[a-z]{4,}.*[a-z]{4,}.*[a-z]{4,}/i.test(s.replace(/\b(at|am|pm|ist)\b/gi, ''))) return null;
   const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s]|$)/);

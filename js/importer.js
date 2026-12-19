@@ -190,7 +190,13 @@ function seenTexts() {
 // alerts are skipped. One Inbox entry sums it up and can undo the lot.
 // → {doc|null, spends, credits, balances, transfers, bills, same, other}
 export async function importBankTexts(text, meta = {}) {
-  const msgs = splitMessages(text);
+  return importBankMessages(splitMessages(text), meta);
+}
+
+// The same for texts that are already one per message ({ text, date, from, ref }), such as those the texts
+// inbox on the bridge hands over. The result also lists the refs of texts that could not be saved.
+export async function importBankMessages(msgs, meta = {}) {
+  const failedRefs = [];
   const seen = seenTexts();
   const docId = 'd' + uid();
   const n = { spends: 0, credits: 0, balances: 0, transfers: 0, bills: 0, same: 0, other: 0, failed: 0 };
@@ -208,9 +214,10 @@ export async function importBankTexts(text, meta = {}) {
       else if (r.kind === 'balance') n.balances++; else n.bills++;
     } catch {
       n.failed++;
+      if (m.ref != null) failedRefs.push(m.ref);
     }
   }
-  if (!keys.length) return { doc: null, ...n };
+  if (!keys.length) return { doc: null, ...n, failedRefs };
   // Transfers between your own accounts found by this import, old spends included (each pair counted once).
   const mine = new Set(applied.filter((a) => a.col === 'spends').map((a) => a.id));
   n.transfers = store.all('spends').filter((x) => x.cr && x.transferWith && (mine.has(x.id) || mine.has(x.transferWith))).length;
@@ -226,7 +233,7 @@ export async function importBankTexts(text, meta = {}) {
     id: docId, name: meta.name || 'Bank texts', source: 'sms', date: today(), kind: n.spends ? 'spend' : n.credits ? 'credit' : n.balances ? 'balance' : 'cc', status: 'applied',
     summary, appliedTo: applied, smsKeys: keys, appliedAt: Date.now(),
   });
-  return { doc, ...n };
+  return { doc, ...n, failedRefs };
 }
 
 export async function importBankTextsFile(file) {

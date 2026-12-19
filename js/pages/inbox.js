@@ -10,6 +10,7 @@ import { accounts, startGoogle, startMicrosoft, removeAccount, clientIds, tokenV
 import { SERVICES, serviceName, bridgeReady, checkMailbox } from '../mail/imap-bridge.js';
 import { importFile, importText, importBankTexts, importBankTextsFile, unlock, aiRead, saveReviewed, ignoreDoc, undoDoc, forgetDoc, canReopen } from '../importer.js';
 import { splitMessages, parseBankSms } from '../parse/sms.js';
+import { checkTexts, textsLine, lastCheck } from '../sms-inbox.js';
 import { TXN_CATS } from '../data/categories.js';
 import { parseText } from '../parse/index.js';
 import { KIND_LABEL } from '../parse/detect.js';
@@ -296,6 +297,19 @@ function BankTexts() {
     try { toast(bankTextsToast(await importBankTextsFile(files[0])), 'good', 6000); } catch (e) { toast(errText(e), 'bad', 6000); }
     setBusy(false);
   };
+  const [checking, setChecking] = useState(false);
+  const fromBridge = !inClaude && bridgeReady();
+  const last = fromBridge ? lastCheck() : null;
+  const check = async () => {
+    setChecking(true);
+    try {
+      const r = await checkTexts();
+      toast(textsLine(r) || 'No new bank texts', textsLine(r) ? 'good' : 'info', 5000);
+    } catch (e) {
+      toast(errText(e), 'bad', 6000);
+    }
+    setChecking(false);
+  };
   const remove = async (x) => {
     const what = x.cr ? `${inr(x.amount, { dec: true })} from ${x.desc}` : `${inr(x.amount, { dec: true })} at ${x.desc}`;
     if (!(await confirmBox({ title: x.cr ? 'Delete this money in?' : 'Delete this spend?', body: `${what}, ${fmtDate(x.date)}. Importing the same text again will not bring it back. Account balances stay as they are.`, ok: 'Delete', danger: true }))) return;
@@ -305,9 +319,13 @@ function BankTexts() {
   const sub = (x) => [fmtDate(x.date), x.cat === 'transfer' ? (x.cr ? 'Transfer in' : 'Transfer out') : x.cr ? 'Money in' : TXN_CATS[x.cat] || 'Other',
     x.last4 ? `${x.via === 'card' ? 'card' : x.bank || 'account'} ••${x.last4}` : x.bank].filter(Boolean).join(' · ');
   return html`<div class="panel">
-    <p style="margin-top:0">Card spends, UPI payments, money in, account balances and card bills from your bank's texts. On iPhone, a Shortcut saves each bank text to a file in iCloud Drive (the steps are in Kosh's README). Choose that file here now and then: Kosh adds what is new and skips texts it already has.</p>
+    <p style="margin-top:0">Card spends, UPI payments, money in, account balances and card bills from your bank's texts. On iPhone, a Shortcut sends each bank text to your bridge, and Kosh collects the new ones whenever you open it. The Shortcut can also save them to a file in iCloud Drive, which you can choose here (the steps are in Kosh's README). Kosh skips texts it already has.</p>
+    ${fromBridge && html`<p class="muted small">${!last ? 'Texts from your bridge: not checked yet.'
+      : last.ok ? `Texts from your bridge: checked ${ago(last.at)}${last.added ? `, ${last.added} new` : ''}.`
+      : `Texts from your bridge: ${last.message}`}</p>`}
     <div class="btns">
-      <${FilePick} kind="primary" icon="file" accept=".txt,text/plain" multiple=${false} onFiles=${pick}>${busy ? 'Reading…' : 'Import texts file'}</${FilePick}>
+      ${fromBridge && html`<${Btn} kind="primary" icon="refresh" busy=${checking} onClick=${check}>Check for new texts</${Btn}>`}
+      <${FilePick} kind=${fromBridge ? undefined : 'primary'} icon="file" accept=".txt,text/plain" multiple=${false} onFiles=${pick}>${busy ? 'Reading…' : 'Import texts file'}</${FilePick}>
       <${Btn} icon="file" onClick=${openPaste}>Paste texts</${Btn}>
     </div>
     ${accounts.length > 0 && html`<div class="hr"></div>
