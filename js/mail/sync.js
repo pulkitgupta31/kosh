@@ -73,7 +73,7 @@ async function syncOne(p, { full, t, ai }) {
   const seen = new Set(st.seen || []);
   const since = !full && st.lastSyncDate ? addDays(st.lastSyncDate, -3) : null;
   const save = (extra = {}) => store.put('mail', { ...st, label: p.label, seen: [...seen].slice(-4000), ...extra });
-  const queries = mailQueries(since);
+  const queries = mailQueries(since, { issuers: [...new Set(store.all('cards').map((c) => c.issuerId).filter(Boolean))] });
   for (let qi = 0; qi < queries.length; qi++) {
     const q = queries[qi];
     sync.progress = { provider: p.label, step: q.label, qi: qi + 1, qn: queries.length, done: 0, total: 0 };

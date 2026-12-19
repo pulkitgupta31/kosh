@@ -180,6 +180,25 @@ a new one with the next text.
 - **Settings → Backup** downloads everything as one file, optionally locked with a passphrase
   (PBKDF2-SHA256, 310,000 rounds, AES-256-GCM).
 
+## Card by card
+
+What Kosh reads for each of these cards. Add the card in **Cards** with its last four digits (for American
+Express, the last four of the five digits Amex shows) and pick it from Kosh's list, so texts, e-mails and
+statements land on it.
+
+| Card | Texts | E-mail | Statement PDF (usual password) |
+|---|---|---|---|
+| American Express Platinum Reserve | Spends and bill alerts | Bill notices (Amex India e-mails a notice, not the PDF) and spend alerts | Download it from Amex and add it in Inbox |
+| SBI Card Cashback | Spends, bill and due alerts | Statements and spend alerts | Opens with date of birth (DDMMYYYY) and the card's last four digits |
+| Kiwi (YES BANK RuPay) | UPI spends from the card, bill and due alerts | Statements from Kiwi or YES BANK, and alerts | YES BANK's open with the first four letters of your name in capitals and DDMM of your date of birth; Kiwi does not say how its own PDF is locked, so Kosh asks once and remembers it |
+| ICICI Bank Amazon Pay | Spends and bill alerts | Statements and spend alerts | Opens with the first four letters of your name in small letters and DDMM |
+| HDFC Bank Swiggy | Spends, bill and due alerts | Statements and spend alerts | Opens with the first four letters of your name in capitals and DDMM |
+
+Kosh tries these passwords from the unlock details you add in **Settings**; it never stores
+a bank password in its code. HDFC Bank stops texting UPI payments of ₹500 or less from 1 January 2027 and
+ICICI Bank stops texting payments of ₹500 or less from 7 January 2027; both keep e-mailing them, which is
+why Kosh also reads card alert e-mails. A spend that arrives as both a text and an e-mail is saved once.
+
 ## Card reward rates
 
 Rates are a starting point and banks change them often. The cards below were checked against each bank's
@@ -187,8 +206,11 @@ own pages in December 2026; other cards in the list show as not yet checked in t
 **Reward rates** lets you set your own, and yours always win.
 
 - [HDFC Bank Millennia](https://www.hdfcbank.com/personal/products/cards/millennia-cards/millennia-credit-card)
-- [ICICI Bank Amazon Pay](https://icicibank.com/personal-banking/cards/amazon-pay/benefits-features)
-- [SBI Card Cashback](https://www.sbicard.com/sbi-card-en/assets/docs/pdf/cashback-revised.pdf)
+- [HDFC Bank Swiggy](https://www.hdfc.bank.in/credit-cards/swiggy-hdfc-bank-credit-card), [Swiggy Ornge](https://www.hdfc.bank.in/credit-cards/swiggy-ornge-hdfc-bank-credit-card) and [Swiggy BLCK](https://www.hdfc.bank.in/credit-cards/swiggy-blck-hdfc-bank-credit-card)
+- [ICICI Bank Amazon Pay](https://www.icici.bank.in/personal-banking/cards/credit-card/amazon-pay-credit-card)
+- [SBI Card Cashback](https://www.sbicard.com/sbi-card-en/assets/docs/pdf/cashback-revised.pdf) (caps revised from 1 April 2026)
+- [American Express Platinum Reserve](https://www.americanexpress.com/in/credit-cards/platinum-reserve-credit-card/)
+- [Kiwi (YES BANK RuPay on UPI)](https://gokiwi.in/rewards-policy-v2), from Kiwi's rewards policy
 - [Axis Bank ACE](https://www.axis.bank.in/cards/credit-card/axis-bank-ace-credit-card)
 - [Flipkart Axis Bank](https://www.axis.bank.in/cards/credit-card/flipkart-axisbank-credit-card)
 - [HSBC Live+](https://www.hsbc.co.in/credit-cards/products/live-plus)

@@ -43,7 +43,11 @@ export function openCardForm(card = null) {
     onSave=${(v) => {
       if (v.last4 && !/^\d{4}$/.test(v.last4)) { toast('Use the last 4 digits of the card number', 'bad'); return false; }
       const cat = v.catalogId ? catalogById(v.catalogId) : null;
-      const o = store.put('cards', { ...card, ...v, issuer: issuerById(v.issuerId).name, name: v.name || cat?.name || 'Credit card' });
+      // A card picked from Kosh's list brings its network and fee, unless you set them yourself.
+      const fromList = {};
+      if (cat && !card && v.network === 'Visa' && cat.network && !/visa/i.test(cat.network)) fromList.network = cat.network === 'Amex' ? 'American Express' : cat.network.split(' / ')[0];
+      if (cat && (v.annualFee == null || v.annualFee === '') && cat.fee != null) fromList.annualFee = cat.fee;
+      const o = store.put('cards', { ...card, ...v, ...fromList, issuer: issuerById(v.issuerId).name, name: v.name || cat?.name || 'Credit card' });
       toast(card ? 'Card saved' : 'Card added', 'good');
       if (!card) setTimeout(() => (location.hash = '#card-' + o.id), 0);
     }}

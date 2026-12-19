@@ -15,7 +15,8 @@ export const ISSUERS = [
   { id: 'au', name: 'AU Small Finance Bank', color: '#b45309', domains: ['aubank.in', 'au.bank.in'], match: /\bau\s*(small finance)?\s*bank/i },
   { id: 'rbl', name: 'RBL Bank', color: '#1e4f8a', domains: ['rblbank.com', 'rbl.bank.in'], match: /\brbl\s*bank/i },
   { id: 'indusind', name: 'IndusInd Bank', color: '#6f3326', domains: ['indusind.com', 'indusind.bank.in'], match: /indusind/i },
-  { id: 'yes', name: 'YES BANK', color: '#1d4e89', domains: ['yesbank.in', 'yes.bank.in'], match: /\byes\s*bank/i },
+  // Kiwi's RuPay credit card is issued by YES BANK; Kiwi sends its statements and alerts itself (gokiwi.in).
+  { id: 'yes', name: 'YES BANK', color: '#1d4e89', domains: ['yesbank.in', 'yes.bank.in', 'gokiwi.in'], match: /\byes\s*bank|\bgo\s?kiwi\b|\bkiwi\s+(?:rupay|credit|card|app|statement)/i },
   { id: 'onecard', name: 'OneCard', color: '#1c1c1e', domains: ['getonecard.app', 'onecard.app'], match: /\bone\s?card\b/i },
   { id: 'federal', name: 'Federal Bank', color: '#1f5aa6', domains: ['federalbank.co.in', 'federal.bank.in'], match: /federal\s*bank/i },
   { id: 'bob', name: 'BOBCARD', color: '#b4501b', domains: ['bobcard.co.in', 'bobfinancial.com'], match: /bobcard|bank of baroda|bob financial/i },
@@ -64,14 +65,47 @@ export const CARDS = [
     perks: ['1% fuel surcharge waiver', 'Lounge access unlocked by quarterly spend', 'Fee waived on ₹1 lakh yearly spend'],
   },
   {
-    id: 'hdfc-swiggy', issuer: 'hdfc', name: 'Swiggy', network: 'Mastercard', fee: 500, waiver: 200000, checked: null,
-    src: null,
+    // The original Swiggy HDFC Bank card. HDFC now also lists Swiggy Ornge and Swiggy BLCK (below): pick the one
+    // printed on your card. Rates from HDFC's card page; HDFC's page does not name the network.
+    id: 'hdfc-swiggy', issuer: 'hdfc', name: 'Swiggy', aliases: ['swiggy hdfc bank credit card'], network: 'Mastercard',
+    fee: 500, waiver: 200000, checked: '2026-12', src: 'https://www.hdfc.bank.in/credit-cards/swiggy-hdfc-bank-credit-card',
+    cashback: 'Statement credit on the next statement',
     rewards: {
-      food: r(10, 'Swiggy app, Dineout and Genie; capped monthly'), grocery: r(10, 'Only on Swiggy Instamart'),
-      online: r(5, 'Select online categories, capped monthly'), amazon: r(5, 'Select online categories'), flipkart: r(5, 'Select online categories'),
-      movies: r(5, 'Online entertainment'), fuel: r(0), upi: r(0), other: r(1),
+      food: r(10, 'Swiggy food, Instamart, Dineout and Genie; capped ₹1,500 a statement'), grocery: r(10, 'Only on Swiggy Instamart'),
+      dining: r(10, 'Only when paid through Swiggy Dineout'),
+      online: r(5, 'Online apparel, electronics, department stores, personal care, home décor, pharmacies, pet stores, discount stores and entertainment; capped ₹1,500 a statement'),
+      amazon: r(5, 'When the item is in a 5% category'), flipkart: r(5, 'When the item is in a 5% category'),
+      cabs: r(5, 'Local cabs are a 5% category'), movies: r(5, 'Entertainment is a 5% category'),
+      bills: r(1), fuel: r(0, 'Fuel is excluded'), upi: r(0, 'Not a RuPay card, so no UPI'),
+      other: r(1, '1% capped ₹500 a statement; wallet, rent, government, jewellery and EMI earn nothing'),
     },
-    perks: ['Swiggy One membership offers', 'Fee waived on ₹2 lakh yearly spend'],
+    caps: { food: 1500, online: 1500, other: 500 },
+    minTxn: 100,
+    perks: ['Cashback only on spends of ₹100 or more', 'Swiggy One for 3 months if activated within 30 days', 'Fee waived on ₹2 lakh yearly spend'],
+  },
+  {
+    id: 'hdfc-swiggy-ornge', issuer: 'hdfc', name: 'Swiggy Ornge', aliases: ['ornge'], network: 'Mastercard',
+    fee: 500, waiver: 150000, checked: '2026-12', src: 'https://www.hdfc.bank.in/credit-cards/swiggy-ornge-hdfc-bank-credit-card',
+    cashback: 'Statement credit',
+    rewards: {
+      food: r(5, 'Swiggy food, Instamart and Dineout; spends of ₹249 or more'), grocery: r(5, 'Only on Swiggy Instamart'), dining: r(5, 'Only through Swiggy Dineout'),
+      online: r(5, 'Select online merchants such as Amazon, BookMyShow, Ajio and Nykaa'), amazon: r(5), movies: r(5, 'BookMyShow'),
+      flipkart: r(1), fuel: r(0), upi: r(0), other: r(1, '1% on other eligible spends'),
+    },
+    minTxn: 249,
+    perks: ['HDFC\'s page states no monthly caps', '12 months of Swiggy One after activation', 'Fee waived on ₹1.5 lakh yearly spend'],
+  },
+  {
+    id: 'hdfc-swiggy-blck', issuer: 'hdfc', name: 'Swiggy BLCK', aliases: ['blck'], network: 'Mastercard',
+    fee: 1000, waiver: 200000, checked: '2026-12', src: 'https://www.hdfc.bank.in/credit-cards/swiggy-blck-hdfc-bank-credit-card',
+    cashback: 'Statement credit, used against the amount due',
+    rewards: {
+      food: r(10, 'Swiggy app; spends of ₹249 or more'), grocery: r(10, 'Only on Swiggy Instamart'), dining: r(10, 'Only through Swiggy Dineout'),
+      online: r(5, 'Select online merchants such as Amazon, BookMyShow, Ajio and Nykaa'), amazon: r(5), movies: r(5, 'BookMyShow'),
+      flipkart: r(1), fuel: r(0), upi: r(0), other: r(1, '1% on other spends of ₹100 or more'),
+    },
+    minTxn: 100,
+    perks: ['HDFC\'s page states no monthly caps', 'First-year fee waived on ₹75,000 spend in 90 days', '3 months of Swiggy BLCK membership', 'Fee waived on ₹2 lakh yearly spend'],
   },
   {
     id: 'hdfc-tataneu-infinity', issuer: 'hdfc', name: 'Tata Neu Infinity', network: 'Visa / RuPay', fee: 1499, waiver: 300000, checked: null,
@@ -98,25 +132,30 @@ export const CARDS = [
     perks: ['Domestic and international lounge access', 'Milestone vouchers'],
   },
   {
-    id: 'icici-amazonpay', issuer: 'icici', name: 'Amazon Pay', network: 'Visa', fee: 0, waiver: null,
-    checked: '2026-12', src: 'https://icicibank.com/personal-banking/cards/amazon-pay/benefits-features',
+    id: 'icici-amazonpay', issuer: 'icici', name: 'Amazon Pay', aliases: ['amazon pay'], network: 'Visa', fee: 0, waiver: null,
+    checked: '2026-12', src: 'https://www.icici.bank.in/personal-banking/cards/credit-card/amazon-pay-credit-card',
+    cashback: 'Amazon Pay balance, within 2 working days after the statement',
     rewards: {
       amazon: r(5, 'Prime members; 3% without Prime'), travel: r(5, 'Flights and hotels booked on Amazon (Prime)'),
-      bills: r(2, 'Paid through Amazon Pay'), online: r(1, '2% at Amazon Pay partner merchants'), grocery: r(1),
-      fuel: r(0, 'Fuel earns nothing'), intl: r(0, 'International spends earn nothing'), upi: r(0), other: r(1, '1% everywhere else'),
+      bills: r(2, 'Paid through Amazon Pay'), online: r(1, 'ICICI\'s page says 2% at Amazon Pay partner merchants in one place and 1% in another'),
+      grocery: r(1), fuel: r(0, 'Fuel earns nothing; 1% surcharge waiver'), intl: r(0, 'International spends earn nothing; 1.99% forex markup'),
+      upi: r(0, 'Visa card, so no UPI'), other: r(1, '1% everywhere else'),
     },
-    perks: ['Lifetime free', 'Cashback lands as Amazon Pay balance', '1% fuel surcharge waiver'],
+    perks: ['Lifetime free', 'Cashback lands as Amazon Pay balance and does not expire', '1% fuel surcharge waiver'],
   },
   {
-    id: 'sbi-cashback', issuer: 'sbi', name: 'Cashback', network: 'Visa', fee: 999, waiver: 200000,
+    id: 'sbi-cashback', issuer: 'sbi', name: 'Cashback', aliases: ['cashback sbi card'], network: 'Visa', fee: 999, waiver: 200000,
     checked: '2026-12', src: 'https://www.sbicard.com/sbi-card-en/assets/docs/pdf/cashback-revised.pdf',
+    cashback: 'Credited to the card account',
     rewards: {
-      online: r(5, '5% online, capped per statement'), amazon: r(5), flipkart: r(5), food: r(5, 'Delivery apps count as online'),
+      online: r(5, '5% online, capped ₹2,000 a statement'), amazon: r(5), flipkart: r(5), food: r(5, 'Delivery apps count as online'),
       grocery: r(5, 'Online orders; 1% in store'), travel: r(5, 'Online bookings (not railways)'), cabs: r(5, 'App bookings'), movies: r(5),
       dining: r(1, 'Paying at the restaurant is 1%'), bills: r(0, 'Utilities and insurance are excluded'),
-      fuel: r(0, 'Excluded'), upi: r(0), intl: r(1), other: r(1, '1% offline; rent, wallet, education, gaming, tolls excluded'),
+      fuel: r(0, 'Excluded'), upi: r(0, 'Visa card, so no UPI'), intl: r(1),
+      other: r(1, '1% in store, capped ₹2,000 a statement; rent, wallet, education, jewellery, gaming, tolls and government payments earn nothing'),
     },
-    perks: ['Fee waived on ₹2 lakh yearly spend', '1% fuel surcharge waiver'],
+    caps: { online: 2000, other: 2000, total: 4000 },
+    perks: ['Cashback capped at ₹4,000 a statement (₹2,000 online, ₹2,000 in store) since 1 Apr 2026', 'Merchant EMI and Flexipay earn nothing', 'Fee waived on ₹2 lakh yearly spend', '1% fuel surcharge waiver'],
   },
   {
     id: 'sbi-simplyclick', issuer: 'sbi', name: 'SimplyCLICK', network: 'Visa', fee: 499, waiver: 100000, checked: null,
@@ -168,6 +207,50 @@ export const CARDS = [
     perks: ['Gold collection redemptions give the best value'],
   },
   {
+    // Kiwi's card is the YES BANK Klick RuPay credit card, used through the Kiwi app on UPI. Rates from Kiwi's
+    // rewards policy; Kiwis are worth ₹0.25 each.
+    id: 'yes-kiwi', issuer: 'yes', name: 'Kiwi', aliases: ['kiwi', 'klick'], network: 'RuPay', fee: 0, waiver: null,
+    checked: '2026-12', src: 'https://gokiwi.in/rewards-policy-v2',
+    cashback: 'Kiwis in the Kiwi app (₹0.25 each), moved to your bank account in lots of 500',
+    rewards: {
+      upi: r(1.5, 'Scan & pay; 2% with Kiwi Neon; cards issued before 4 Jul 2024 earn 1%'),
+      dining: r(1.5, 'Scan & pay at the counter'), grocery: r(1.5, 'Scan & pay in the shop; 0.5% when ordered online'),
+      online: r(0.5, 'Online payments'), amazon: r(0.5), flipkart: r(0.5), food: r(0.5, 'Delivery apps are online payments'), movies: r(0.5),
+      bills: r(0, 'Utilities are an excluded category'), cabs: r(0, 'Transportation is an excluded category'), travel: r(0, 'Transportation is an excluded category'),
+      fuel: r(0, '1% fuel surcharge waiver only'), intl: r(0),
+      other: r(1.5, 'Scan & pay; counted in steps of ₹100'),
+    },
+    caps: { monthlyPctOfLimit: 1 },
+    perks: [
+      'Cashback counts each payment in whole ₹100 steps (₹199 earns as ₹100)',
+      'Monthly cashback is capped at 1% of your credit limit',
+      'Government, utilities, transportation, insurance, real estate and business services earn nothing',
+      'Lifetime free',
+    ],
+  },
+  {
+    // Amex's page names no network: Amex cards run on Amex's own. Points value is Kosh's assumption (about ₹0.50
+    // a point when redeemed for vouchers or travel), not Amex's figure.
+    id: 'amex-platinum-reserve', issuer: 'amex', name: 'Platinum Reserve', aliases: ['platinum reserve'], network: 'American Express',
+    fee: 10000, waiver: 1000000, checked: '2026-12', src: 'https://www.americanexpress.com/in/credit-cards/platinum-reserve-credit-card/',
+    cashback: 'Membership Rewards points',
+    rewards: {
+      other: r(1, '1 Membership Rewards point per ₹50; about 1% if a point is worth ₹0.50, which depends on how you redeem'),
+      travel: r(1), dining: r(1), online: r(1), amazon: r(1), flipkart: r(1), food: r(1), grocery: r(1), intl: r(1),
+      fuel: r(0, 'Fuel earns no points'), bills: r(0, 'Utilities and insurance earn no points'), upi: r(0, 'Amex cards cannot be used on UPI'),
+    },
+    milestones: [{ every: 'month', spend: 50000, get: 'Movie or online shopping voucher (₹12,000 a year); enrol first' }],
+    perks: [
+      '11,000 bonus points in the first year for ₹30,000 spent in 90 days after the fee is paid',
+      '₹12,000 a year in vouchers for spending ₹50,000 in each month (enrolment needed)',
+      'Golf twice a month in a month with ₹50,000 spend',
+      'Airport lounges in India and Priority Pass (2 free international visits a year)',
+      'Accor Plus Explorer, Taj Epicure and EazyDiner Prime',
+      'Cash, and EMI made at the shop counter, earn no points',
+      'Fee waived on ₹10 lakh yearly spend',
+    ],
+  },
+  {
     id: 'onecard', issuer: 'onecard', name: 'OneCard', network: 'Visa', fee: 0, waiver: null, checked: null,
     src: null,
     rewards: { other: r(0.2, '5X (about 1%) on your top two categories each month'), fuel: r(0), intl: r(0.2) },
@@ -178,7 +261,14 @@ export const catalogById = (id) => CARDS.find((c) => c.id === id);
 export const catalogForIssuer = (issuerId) => CARDS.filter((c) => c.issuer === issuerId);
 export function guessCatalog(issuerId, text = '') {
   const t = text.toLowerCase();
-  return catalogForIssuer(issuerId).find((c) => t.includes(c.name.toLowerCase().split(' ')[0])) || null;
+  let best = null, bestLen = 0;
+  for (const c of catalogForIssuer(issuerId)) {
+    for (const name of [c.name, ...(c.aliases || [])]) {
+      const n = name.toLowerCase();
+      if (n.length > bestLen && t.includes(n)) { best = c; bestLen = n.length; }
+    }
+  }
+  return best || catalogForIssuer(issuerId).find((c) => t.includes(c.name.toLowerCase().split(' ')[0])) || null;
 }
 
 // Best rate a user's card earns in a spend category (user overrides win over the catalog).

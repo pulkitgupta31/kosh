@@ -24,7 +24,7 @@ const BANKS = [
 const SENDER = [
   ['hdfc', /hdfc/i], ['icici', /icici/i], ['sbi', /sbicrd|sbiinb|sbi/i], ['axis', /axis/i], ['kotak', /kotak|kotakb/i],
   ['amex', /amex|aexp/i], ['idfc', /idfc/i], ['hsbc', /hsbc/i], ['sc', /scbank|stanc/i], ['au', /aubank/i], ['rbl', /rbl/i],
-  ['indusind', /indusb|indus/i], ['yes', /yesbnk|yesbk/i], ['onecard', /onecrd|onecard/i], ['federal', /fedbnk|federal/i],
+  ['indusind', /indusb|indus/i], ['yes', /yesbnk|yesbk|yesbank|yescrd|gokiwi|kiwi/i], ['onecard', /onecrd|onecard/i], ['federal', /fedbnk|federal/i],
 ];
 
 // A short, stable id for a message, so the same text is never imported twice.
@@ -83,8 +83,25 @@ function headerDate(line) {
 
 // ---------- one message ----------
 const SKIP = /\botp\b|one[\s-]?time[\s-]?pass|verification code|\bdeclined\b|\bfailed\b|unsuccessful|not (?:been )?processed|reversed|reversal|refund|will be (?:debited|deducted|charged)|to be debited|scheduled|mandate|auto[\s-]?pay (?:set|request|registered)|pre-?approved|\beligible\b|apply now|offer\b.*\bt&c|request(?:ed)? (?:money|rs|inr|₹)|has requested|collect request/i;
-const SPEND = /\bspent\b|\bdebited\b|\bsent\b|\bpaid\b|\bpurchase\b|\btransaction of\b|\btxn of\b|\bwithdrawn\b|\bwithdrawal\b|\bused for\b|\bcharged\b/i;
-const BILL = /statement|bill\b|\bgenerated\b|total (?:amount |amt\.? )?due|amount due|amt due|min(?:imum)?\.? ?(?:amount |amt\.? )?due/i;
+const SPEND = /\bthank you for using\b|\bspent\b|\bdebited\b|\bsent\b|\bpaid\b|\bpurchase\b|\btransaction of\b|\btxn of\b|\bwithdrawn\b|\bwithdrawal\b|\bused for\b|\bcharged\b/i;
+const BILL = /statement|bill\b|\bgenerated\b|\bis due\b|\bdue (?:on|by)\b|payment due|total (?:amount |amt\.? )?due|amount due|amt due|min(?:imum)?\.? ?(?:amount |amt\.? )?due/i;
+
+// A bank's alert e-mail says the same as its text, inside a greeting and a long footer. Read the part around
+// each amount, so the footer does not hide the alert. → a parse result or null
+export function parseAlertMail(text, opts = {}) {
+  const t = String(text || '');
+  if (t.replace(/\s+/g, ' ').length <= 1200) return parseBankSms(t, opts);
+  const seen = new Set();
+  for (const m of t.matchAll(/(?:rs\.?|inr|₹)\s*[\d,]+/gi)) {
+    const start = Math.max(0, t.lastIndexOf('\n\n', m.index) + 1, m.index - 300);
+    const chunk = t.slice(start, m.index + 500);
+    if (seen.has(chunk)) continue;
+    seen.add(chunk);
+    const r = parseBankSms(chunk, opts);
+    if (r) return r;
+  }
+  return null;
+}
 
 export function looksLikeBankSms(text) {
   return !!parseBankSms(text);
@@ -142,8 +159,11 @@ function txnDate(t, fallback) {
   return fallback || null;
 }
 
+const isUpi = (t) => /\bupi\b|\bvpa\b|@[a-z]{2,}\b|(?:^|\s)@\s?[a-z]/i.test(t);
+
 function medium(t) {
-  if (/\bupi\b|\bvpa\b|@[a-z]{2,}\b/i.test(t)) return /credit card/i.test(t) ? 'card' : 'upi';
+  // UPI paid from a RuPay credit card (Kiwi, or any bank's RuPay card) is a card spend, not an account debit.
+  if (isUpi(t)) return /credit card/i.test(t) || (/\bcard\b/i.test(t) && !/debit card|a\/c|acct|account/i.test(t)) ? 'card' : 'upi';
   if (/credit card|\bcc\b|avl\.? ?(?:credit )?limit|available (?:credit )?limit|\bamex\b|american express/i.test(t)) return 'card';
   if (/debit card|\bdc\b/i.test(t)) return 'debitcard';
   if (/\bcard\b/i.test(t) && !/a\/c|acct|account/i.test(t)) return 'card';
@@ -180,6 +200,8 @@ function merchantOf(t, raw) {
   }
   t = t.split(TAIL)[0];
   const pats = [
+    new RegExp(`\\binfo\\s*[:\\-]\\s*(.+?)${STOP}`, 'i'),
+    new RegExp(`(?:^|\\s)@\\s*(.+?)${STOP}`, 'i'),
     new RegExp(`\\bat\\s+(.+?)${STOP}`, 'i'),
     new RegExp(`\\btrf to\\s+(.+?)${STOP}`, 'i'),
     new RegExp(`\\bto\\s+(?:vpa\\s+)?(?!your\\b|a\\/c\\b|ac\\b|acct\\b|account\\b)(.+?)${STOP}`, 'i'),
@@ -200,7 +222,7 @@ function merchantOf(t, raw) {
   return null;
 }
 function cleanMerchant(s) {
-  let m = String(s || '').replace(/\s+/g, ' ').replace(/^[\s:,\-*]+|[\s:,.\-*]+$/g, '').trim();
+  let m = String(s || '').replace(/\s+/g, ' ').replace(/^[\s:,\-*]+|[\s:,.\-*]+$/g, '').replace(/^upi[_\-\s]+(?=\S)/i, '').trim();
   if (!m || m.length < 2) return null;
   if (/^(?:your|the|a\/c|ac|acct|account|card|date|rs|inr|₹|\d[\d,.: ]*)$/i.test(m)) return null;
   if (/^(?:your|a\/c|acct|ac)\b/i.test(m)) return null;
@@ -218,7 +240,7 @@ function parseSpend(t, { date, issuer, raw }) {
   if (cat === 'transfer' && merchant) cat = 'other';
   const balM = t.match(/(?:avl\.?|avbl\.?|available)\s*(?:bal(?:ance)?|lmt|limit|credit limit)\s*(?:is|:|-)?\s*(?:rs\.?|inr|₹)\s*([\d,]+(?:\.\d{1,2})?)/i);
   return {
-    kind: 'spend', fromSms: true, key: smsKey(raw || t), date: txnDate(t, date), amount, desc, cat, via,
+    kind: 'spend', fromSms: true, key: smsKey(raw || t), date: txnDate(t, date), amount, desc, cat, via, upi: via === 'card' && isUpi(t) ? true : undefined,
     issuerId: issuer?.id || null, bank: issuer?.name || null, last4: last4Of(t),
     available: balM ? num(balM[1]) : null, confidence: merchant ? 0.9 : 0.8,
   };
@@ -228,9 +250,10 @@ function parseSpend(t, { date, issuer, raw }) {
 function parseBill(t, { date, issuer }) {
   if (!/credit card|\bcard\b/i.test(t) || !BILL.test(t)) return null;
   if (/\botp\b|spent|debited|payment (?:of .{0,30})?(?:has been )?received/i.test(t)) return null;
-  const total = t.match(amtRe('(?:total (?:amount |amt\\.? )?due|total due|amount due|amt due|total outstanding|bill of|statement balance)\\s*(?:is|of|:|-)?\\s*'))
-    || t.match(amtRe('', '\\s*(?:is )?(?:the )?total (?:amount )?due'));
-  const min = t.match(amtRe('(?:min(?:imum)?\\.? ?(?:amount |amt\\.? )?due)\\s*(?:is|of|:|-)?\\s*'));
+  const total = t.match(amtRe('(?:total (?:amount |amt\\.? )?due|total due|(?<!min(?:imum)?\\.? ?)(?:amount|amt\\.?) due|total outstanding|bill of|statement balance)\\s*(?:is|of|:|-)?\\s*'))
+    || t.match(amtRe('', '\\s*(?:is )?(?:the )?total (?:amount )?due'))
+    || t.match(amtRe('(?:payment|bill|dues?|outstanding)\\s*(?:amount\\s*)?(?:of|for|:)?\\s*'));
+  const min = t.match(amtRe('(?:min(?:imum)?\\.? ?(?:amount |amt\\.? |payment )?due)\\s*(?:is|of|:|-)?\\s*'));
   const dueM = t.match(/(?:due (?:date|by|on)|payable by|pay by|payment due date|by)\s*(?:is|:|-)?\s*([0-9]{1,2}[\s\-\/.]?(?:[a-z]{3,9}|\d{1,2})[\s\-\/.,']*\d{2,4})/i);
   if (!total || !dueM) return null;
   const dueDate = allDates(dueM[1].replace(/(\d{1,2})([a-z]{3})/i, '$1 $2'))[0]?.d || null;
