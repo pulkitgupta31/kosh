@@ -1,11 +1,12 @@
 // Settings: details that unlock statement PDFs (this device only), Claude, reminders, backup, mail sign-in, your data.
-import { html, useState } from '../h.js';
+import { html, useState, useReducer } from '../h.js';
 import * as store from '../store.js';
 import { inClaude, local, saveFile, copyText } from '../platform.js';
 import { Section, Btn, Icon, FormView, Field, FilePick, toast, openSheet, closeSheet, confirmBox } from '../ui.js';
 import { getProfile, setProfile, candidates } from '../parse/passwords.js';
 import { makeBackup, readBackup, isLocked } from '../backup.js';
 import { clientIds, setClientIds } from '../mail/oauth.js';
+import { bridge, setBridge, pingBridge, cleanUrl } from '../mail/imap-bridge.js';
 import { CARDS, issuerById } from '../data/catalog.js';
 import { errText } from '../util.js';
 import { PageHead, CalendarButton } from './common.js';
@@ -124,6 +125,39 @@ function SignInApps() {
   </div>`;
 }
 
+function MailBridge() {
+  const [, redraw] = useReducer((x) => x + 1, 0);
+  const b = bridge();
+  const [busy, setBusy] = useState(false);
+  const test = async () => {
+    setBusy(true);
+    try { await pingBridge(); toast('The mail bridge works', 'good'); } catch (e) { toast(errText(e), 'bad', 6000); }
+    setBusy(false);
+  };
+  const open = () => openSheet((close) => html`<${FormView} title="Mail bridge" close=${close}
+    note="Your own copy of Kosh's mail bridge, deployed to Vercel, reads Yahoo, AOL and iCloud Mail for Kosh. The README walks through it. Both stay on this device."
+    initial=${b}
+    fields=${[
+      { k: 'url', label: 'Bridge address', type: 'url', placeholder: 'https://your-kosh.vercel.app/api/imap', hint: 'https:// only' },
+      { k: 'key', label: 'Bridge key', type: 'password', autocomplete: 'off', hint: 'The same KOSH_BRIDGE_KEY you set on Vercel' },
+    ]}
+    onSave=${(v) => {
+      try { cleanUrl(v.url); } catch (e) { toast(errText(e), 'bad'); return false; }
+      if (v.url && String(v.key || '').length < 16) { toast('The key is at least 16 characters', 'bad'); return false; }
+      setBridge(v);
+      redraw();
+      toast('Saved on this device', 'good');
+    }} />`);
+  return html`<div class="panel">
+    <p>Yahoo, AOL and iCloud Mail have no sign-in for web apps, so Kosh reads them through a small bridge you deploy yourself.</p>
+    <dl class="kv"><dt>Address</dt><dd>${b.url || 'Not set'}</dd><dt>Key</dt><dd>${b.key ? 'Set' : 'Not set'}</dd></dl>
+    <p class="small" style="margin:12px 0 4px">Allow this site on the bridge (KOSH_ALLOWED_ORIGINS):</p>
+    <p class="pre" style="margin:0">${location.origin}</p>
+    <div class="dl"><${Btn} kind="primary" icon="edit" onClick=${open}>${b.url ? 'Change bridge' : 'Set up bridge'}</${Btn}>
+      ${b.url && b.key && html`<${Btn} icon="refresh" busy=${busy} onClick=${test}>Test it</${Btn}>`}</div>
+  </div>`;
+}
+
 function Data() {
   const c = store.counts();
   const mode = store.status.mode;
@@ -168,6 +202,7 @@ export function Prefs() {
     <${Section} title="Backup"><${Backup} /></${Section}>
 
     ${!inClaude && html`<${Section} title="Mail sign-in" sub="Self-hosted only"><${SignInApps} /></${Section}>`}
+    ${!inClaude && html`<${Section} title="Yahoo, AOL and iCloud" sub="Self-hosted only"><${MailBridge} /></${Section}>`}
 
     <${Section} title="Your data"><${Data} /></${Section}>
 

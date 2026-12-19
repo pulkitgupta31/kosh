@@ -1,7 +1,7 @@
 // Offline support for the self-hosted version: the app's own files are kept on the device, so Kosh opens
 // without a connection. Mail, sign-in and price lookups always go to the network and are never cached.
 // Bump VERSION whenever any file changes.
-const VERSION = 'kosh-v1';
+const VERSION = 'kosh-v2';
 const FILES = [
   './',
   'index.html',
@@ -29,6 +29,7 @@ const FILES = [
   'js/insights.js',
   'js/mail/gmail-api.js',
   'js/mail/gmail-mcp.js',
+  'js/mail/imap-bridge.js',
   'js/mail/msg.js',
   'js/mail/oauth.js',
   'js/mail/outlook-api.js',
@@ -83,6 +84,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   const fonts = url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
   if (url.origin !== location.origin && !fonts) return; // APIs: straight to the network
+  if (url.pathname.includes('/api/')) return; // the mail bridge, when Kosh is served from the same place
   // Stale-while-revalidate: answer from the cache at once, refresh it in the background.
   e.respondWith(caches.open(VERSION).then(async (c) => {
     const hit = await c.match(req, { ignoreSearch: url.origin === location.origin });

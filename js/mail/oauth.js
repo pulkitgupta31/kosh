@@ -15,7 +15,7 @@ const saveAccounts = (list) => local.set('accounts', list);
 export function removeAccount(id) {
   saveAccounts(accounts().filter((a) => a.id !== id));
 }
-function upsertAccount(a) {
+export function upsertAccount(a) {
   const list = accounts();
   const i = list.findIndex((x) => x.provider === a.provider && x.email === a.email);
   if (i >= 0) list[i] = { ...list[i], ...a, id: list[i].id };
@@ -111,4 +111,4 @@ export async function tokenFor(account) {
   }
   throw { code: 'needs_reauth', message: `Sign in to ${a.email} again`, account: a };
 }
-export const tokenValid = (a) => !!(a.token && a.exp > Date.now()) || (a.provider === 'outlook' && !!a.refresh);
+export const tokenValid = (a) => (a.provider === 'imap' ? !!a.pass : !!(a.token && a.exp > Date.now()) || (a.provider === 'outlook' && !!a.refresh));

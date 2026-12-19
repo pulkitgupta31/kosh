@@ -6,7 +6,8 @@ import { inClaude, use } from '../platform.js';
 import { Section, Row, List, Btn, Badge, Icon, FilePick, Progress, FormView, Field, Spinner, toast, openSheet, closeSheet, confirmBox } from '../ui.js';
 import { sync, onSync, syncAll } from '../mail/sync.js';
 import { gmailStatus, debug as mcpDebug } from '../mail/gmail-mcp.js';
-import { accounts, startGoogle, startMicrosoft, removeAccount, clientIds, tokenValid } from '../mail/oauth.js';
+import { accounts, startGoogle, startMicrosoft, removeAccount, clientIds, tokenValid, upsertAccount } from '../mail/oauth.js';
+import { SERVICES, serviceName, bridgeReady, checkMailbox } from '../mail/imap-bridge.js';
 import { importFile, importText, unlock, aiRead, saveReviewed, ignoreDoc, undoDoc, forgetDoc, canReopen } from '../importer.js';
 import { parseText } from '../parse/index.js';
 import { KIND_LABEL } from '../parse/detect.js';
@@ -32,9 +33,41 @@ const STOP_TEXT = {
   blocked_by_policy: 'Your organisation does not allow this connector here.',
   capability_disabled: 'Connectors are turned off for this page.',
 };
-const stopText = (s) => STOP_TEXT[s.code] || `${s.provider}: ${s.message}`;
+// The connector texts are about Claude's Gmail connector; self-hosted, each mailbox says what went wrong itself.
+const stopText = (s) => (inClaude && STOP_TEXT[s.code]) || `${s.provider}: ${s.message}`;
 
-const signIn = (a) => (a.provider === 'outlook' ? startMicrosoft({ loginHint: a.email }) : startGoogle({ loginHint: a.email }));
+const signIn = (a) => (a.provider === 'outlook' ? startMicrosoft({ loginHint: a.email })
+  : a.provider === 'imap' ? addImap({ service: a.service, email: a.email })
+  : startGoogle({ loginHint: a.email }));
+const signInLabel = (a) => (a.provider === 'imap' ? `New app password for ${a.email}` : `Sign in to ${a.email}`);
+const providerName = (a) => (a.provider === 'outlook' ? 'Outlook' : a.provider === 'imap' ? serviceName(a) : 'Gmail');
+
+// Yahoo, AOL and iCloud: an app password, checked through the mail bridge before it is kept on this device.
+const mailboxWatchers = new Set(); // the mailbox list redraws when one is added from a sheet
+function addImap(initial = {}) {
+  openSheet((close) => html`<${FormView} title=${initial.email ? 'New app password' : 'Add Yahoo, AOL or iCloud'} close=${close} saveLabel="Check and add"
+    note="Kosh reads this mailbox through your mail bridge with an app password, never your main password. The app password stays on this device."
+    initial=${{ service: 'yahoo', ...initial }}
+    fields=${[
+      { k: 'service', label: 'Mail service', type: 'select', required: true, options: Object.entries(SERVICES).map(([value, s]) => ({ value, label: s.label })) },
+      { k: 'email', label: 'E-mail address', type: 'email', required: true, autocomplete: 'email', placeholder: 'you@yahoo.com' },
+      { k: 'pass', label: 'App password', type: 'password', required: true, autocomplete: 'off', hint: Object.values(SERVICES).map((s) => `${s.short}: ${s.passwordHelp.split(' → ').slice(1).join(' → ')}`).join('. ') },
+    ]}
+    onSave=${async (v) => {
+      const email = String(v.email || '').toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast('Enter the whole e-mail address', 'bad'); return false; }
+      const pass = String(v.pass || '').replace(/\s+/g, '');
+      try {
+        await checkMailbox({ service: v.service, email, pass });
+      } catch (e) {
+        toast(errText(e), 'bad', 6000);
+        return false;
+      }
+      upsertAccount({ provider: 'imap', service: v.service, email, pass });
+      mailboxWatchers.forEach((f) => f());
+      toast(`${email} added`, 'good');
+    }} />`);
+}
 
 function useSync() {
   const [, f] = useReducer((x) => x + 1, 0);
@@ -52,7 +85,7 @@ function SyncResult({ r }) {
   return html`<div class=${'note' + (r.stopped ? ' warn' : '')} role="status" style="margin:12px 0 0">
     <${Icon} name=${r.stopped ? 'alert' : 'check'} />
     <div><p>${r.stopped ? stopText(r.stopped) : parts.join(' · ')}</p>
-      ${r.stopped?.account && html`<${Btn} small onClick=${() => signIn(r.stopped.account)}>Sign in to ${r.stopped.account.email}</${Btn}>`}
+      ${r.stopped?.account && html`<${Btn} small onClick=${() => signIn(r.stopped.account)}>${signInLabel(r.stopped.account)}</${Btn}>`}
       ${r.errors.length > 0 && html`<details class="more"><summary>${r.errors.length} could not be read</summary>
         <ul class="plain small">${r.errors.slice(0, 20).map((e, i) => html`<li key=${i}>${e}</li>`)}</ul></details>`}
     </div>
@@ -119,6 +152,7 @@ function ClaudeMail() {
 function OwnMail() {
   const s = useSync();
   const [, f] = useReducer((x) => x + 1, 0);
+  useEffect(() => { mailboxWatchers.add(f); return () => mailboxWatchers.delete(f); }, []);
   const list = accounts();
   const ids = clientIds();
   const go = (fn) => { try { fn(); } catch (e) { toast(errText(e), 'bad', 5000); } };
@@ -136,7 +170,7 @@ function OwnMail() {
       return html`<div class="row" key=${a.id}>
         <span class="row-ic ic-teal"><${Icon} name="mail" /></span>
         <span class="row-main"><span class="row-t">${a.email}</span>
-          <span class="row-s">${a.provider === 'outlook' ? 'Outlook' : 'Gmail'} · ${ms?.lastSync ? `looked ${ago(ms.lastSync)}` : 'not searched yet'}${ok ? '' : ' · sign in again'}</span></span>
+          <span class="row-s">${providerName(a)} · ${ms?.lastSync ? `looked ${ago(ms.lastSync)}` : 'not searched yet'}${ok ? '' : ' · sign in again'}</span></span>
         ${!ok && html`<${Btn} small onClick=${() => go(() => signIn(a))}>Sign in</${Btn}>`}
         <button class="icon-btn" aria-label=${`Remove ${a.email}`} onClick=${() => remove(a)}><${Icon} name="trash" size=${18} /></button>
       </div>`;
@@ -145,8 +179,10 @@ function OwnMail() {
       ${list.length > 0 && html`<${Btn} kind="primary" icon="search" busy=${s.running} onClick=${() => syncAll()}>Look for statements</${Btn}>`}
       <${Btn} icon="plus" disabled=${!ids.google} onClick=${() => go(() => startGoogle())}>Add Gmail</${Btn}>
       <${Btn} icon="plus" disabled=${!ids.microsoft} onClick=${() => go(() => startMicrosoft())}>Add Outlook</${Btn}>
+      <${Btn} icon="plus" disabled=${!bridgeReady()} onClick=${() => addImap()}>Add Yahoo</${Btn}>
     </div>
     ${(!ids.google || !ids.microsoft) && html`<p class="muted small" style="margin:10px 0 0">To add ${!ids.google && !ids.microsoft ? 'mailboxes' : !ids.google ? 'Gmail' : 'Outlook'}, put your own sign-in app ID in <a href="#prefs">Settings</a> first. The README explains the five-minute setup.</p>`}
+    ${!bridgeReady() && html`<p class="muted small" style="margin:10px 0 0">Yahoo, AOL and iCloud Mail need your own mail bridge. Set it up in <a href="#prefs">Settings</a>; the README explains how.</p>`}
     <p class="muted small" style="margin:10px 0 0">Google signs Kosh out after an hour and Microsoft after about a day; tap Sign in when it asks.</p>
     <${SyncProgress} s=${s} />
     ${!s.running && html`<${SyncResult} r=${s.result} />`}

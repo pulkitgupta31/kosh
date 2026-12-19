@@ -8,7 +8,7 @@ Kosh runs in two ways:
 
 | | As a Claude artifact | Self-hosted (this folder on GitHub Pages) |
 |---|---|---|
-| E-mail | The Gmail connected to Claude (one mailbox) | Any number of Gmail and Outlook mailboxes |
+| E-mail | The Gmail connected to Claude (one mailbox) | Any number of Gmail and Outlook mailboxes, plus Yahoo, AOL and iCloud Mail through your own mail bridge |
 | Your data | Private to you in your Claude account, on every device | On your phone only (IndexedDB), plus backups you make |
 | Claude features | Reads unusual PDFs, finds card offers on the web | Not available |
 | Fund prices | Updated when you import a new CAS | Can refresh from mfapi.in |
@@ -77,6 +77,38 @@ after that. Read-only access is all Kosh asks for; it never sends, changes or de
 5. Copy the **Application (client) ID** into Kosh: **Settings → Mail sign-in → Set app IDs**.
 6. **Inbox → Add Outlook**. Microsoft keeps a browser app signed in for about a day; after that Kosh asks you to sign in again.
 
+### Yahoo, AOL and iCloud Mail (your own mail bridge, about ten minutes)
+
+These services have no sign-in that a web app can use, only IMAP with an app password, and a browser cannot
+speak IMAP. So Kosh asks a small function you deploy yourself, `api/imap.js`, to read the mailbox for it. The
+bridge keeps nothing: each request brings the app password, the bridge signs in, reads, and answers in JSON.
+It opens folders read-only (nothing is marked read, moved or deleted), reads your inbox, archive and your own
+folders but never Sent, Drafts, Trash or spam, and logs no mail.
+
+1. **Make the bridge key**: any random string of 16 characters or more, for example the output of
+   `openssl rand -base64 24`. Keep it somewhere safe; you will paste it into Kosh too.
+2. **Deploy to Vercel** (the free Hobby plan is enough): go to [vercel.com/new](https://vercel.com/new),
+   import this repository, and before deploying open **Environment Variables** and add:
+
+   | Name | Value |
+   |---|---|
+   | `KOSH_BRIDGE_KEY` | the key from step 1 |
+   | `KOSH_ALLOWED_ORIGINS` | the address Kosh runs at, without a path, e.g. `https://<your-user>.github.io` |
+
+   Leave the framework preset as **Other** and the build settings empty. If you add or change a variable
+   later, redeploy for it to take effect.
+3. **Make an app password** for each mailbox. Kosh never uses your main password.
+   - **Yahoo**: Yahoo account → **Account security** → **Generate app password** (two-step verification must be on).
+   - **AOL**: AOL account → **Account security** → **Generate app password**.
+   - **iCloud**: [account.apple.com](https://account.apple.com) → **Sign-In and Security** → **App-Specific Passwords**.
+4. In Kosh: **Settings → Yahoo, AOL and iCloud → Set up bridge**. Paste your Vercel address
+   (`https://<project>.vercel.app`, Kosh adds `/api/imap`) and the key, then tap **Test it**.
+5. **Inbox → Add Yahoo**, choose the service, enter the address and app password, and tap **Check and add**.
+   Kosh checks the sign-in through the bridge before keeping the app password on this device.
+
+If you revoke an app password, Kosh stops at that mailbox and asks for a new one. The bridge can return
+an attachment of up to 3 MB (Vercel's limit on a response); statement PDFs are far smaller.
+
 ### One Gmail inside Claude, several mailboxes
 
 Inside Claude, Kosh reads the one Gmail connected to Claude. To include other mailboxes there, add a
@@ -87,8 +119,10 @@ sending it to that Gmail.
 
 - Statement PDFs are never stored: Kosh keeps only what it reads from them.
 - PDF unlock details and mail sign-ins stay on the device (`localStorage`), never in the synced data.
-- Self-hosted, nothing leaves your phone except requests to Google, Microsoft and (if you tap
-  **Update fund prices**) mfapi.in.
+- Self-hosted, nothing leaves your phone except requests to Google, Microsoft, your own mail bridge (if you
+  add Yahoo, AOL or iCloud) and (if you tap **Update fund prices**) mfapi.in.
+- The mail bridge stores nothing. Its key, its address and each app password stay on your phone, and are
+  sent to the bridge with each request over https.
 - Inside Claude, your records are stored privately in your Claude account. Only documents you choose to
   have Claude read, and the names of your cards when you ask Claude to find offers, are sent to Claude.
 - **Settings → Backup** downloads everything as one file, optionally locked with a passphrase
@@ -115,19 +149,25 @@ Plain ES modules, no build step. Serve the folder with any static server:
 python3 -m http.server 8000
 ```
 
-Tests for the statement readers use made-up PDFs in `tests/fixtures`:
+Tests use made-up PDFs in `tests/fixtures` and, for the mail bridge, a local IMAP test server with
+fictional mail:
 
 ```sh
-node --test tests/parsers.test.mjs
+npm install                      # imapflow for the bridge, hoodiecrow-imap for its tests
+npm test                         # statement readers, the bridge, and the Yahoo flow end to end
 python3 tests/make_fixtures.py   # rebuild the PDFs (needs reportlab and pypdf)
 ```
+
+To run the bridge on your computer against a test IMAP server, set `KOSH_BRIDGE_TEST_IMAP=host:port`;
+it points every mailbox at that plain IMAP server and is ignored on Vercel.
 
 After changing any file, bump `VERSION` in `sw.js` so installed copies pick up the change.
 
 | Folder | What is in it |
 |---|---|
 | `js/parse` | PDF text, password guesses, readers for each statement type, Claude extraction |
-| `js/mail` | Gmail connector (Claude), Gmail and Outlook APIs (self-hosted), search queries, sync |
+| `js/mail` | Gmail connector (Claude), Gmail and Outlook APIs and the mail bridge client (self-hosted), search queries, sync |
+| `api` | The mail bridge, a Vercel function that reads Yahoo, AOL and iCloud Mail over IMAP (imapflow, MIT) |
 | `js/pages` | One file per screen |
 | `js/data` | Card catalog, categories, sample data |
 | `vendor` | Preact 10.29.8 and hooks (MIT), htm 3.1.1 (Apache-2.0), PDF.js 5.4.624 (Apache-2.0) |

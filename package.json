@@ -1,0 +1,16 @@
+{
+  "name": "kosh",
+  "private": true,
+  "description": "Personal money app. The static app needs no build; api/imap.js is the optional mail bridge for Yahoo, AOL and iCloud Mail.",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "imapflow": "2.15.1"
+  },
+  "devDependencies": {
+    "hoodiecrow-imap": "3.3.1"
+  }
+}

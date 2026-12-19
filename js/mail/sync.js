@@ -5,6 +5,7 @@ import { mailQueries } from './queries.js';
 import { gmailMcpProvider } from './gmail-mcp.js';
 import { gmailApiProvider } from './gmail-api.js';
 import { outlookProvider } from './outlook-api.js';
+import { imapProvider } from './imap-bridge.js';
 import { accounts, tokenFor } from './oauth.js';
 import { isPdf } from './msg.js';
 import { importBytes, importText, setRefetch, last4Hints } from '../importer.js';
@@ -13,7 +14,10 @@ import { addDays, today, errText } from '../util.js';
 
 export function providers() {
   if (inClaude) return [{ ...gmailMcpProvider(), field: 'q' }];
-  return accounts().map((a) => (a.provider === 'outlook' ? { ...outlookProvider(a, tokenFor), field: 'kql' } : { ...gmailApiProvider(a, tokenFor), field: 'q' }));
+  return accounts().map((a) =>
+    a.provider === 'outlook' ? { ...outlookProvider(a, tokenFor), field: 'kql' }
+    : a.provider === 'imap' ? { ...imapProvider(a), field: 'imap' }
+    : { ...gmailApiProvider(a, tokenFor), field: 'q' });
 }
 
 export const sync = { running: false, progress: null, result: null };
@@ -21,7 +25,7 @@ const subs = new Set();
 export const onSync = (f) => { subs.add(f); return () => subs.delete(f); };
 const emit = () => subs.forEach((f) => { try { f(); } catch {} });
 
-const STOP = new Set(['needs_reauth', 'not_granted', 'consent_required', 'capability_disabled', 'blocked_by_policy', 'server_not_connected', 'selection_required', 'rate_limited', 'unavailable', 'self_only']);
+const STOP = new Set(['needs_reauth', 'not_granted', 'consent_required', 'capability_disabled', 'blocked_by_policy', 'server_not_connected', 'selection_required', 'rate_limited', 'unavailable', 'self_only', 'bridge_missing', 'bridge_unreachable', 'bridge_key']);
 
 setRefetch(async (doc) => {
   const p = providers().find((x) => x.id === doc.account);
