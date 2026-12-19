@@ -25,6 +25,9 @@ export function Money() {
   const inv = store.all('holdings').filter(isInvestment);
   const banks = store.all('holdings').filter((h) => h.kind === 'bank').sort(by((h) => Number(h.value) || 0, -1));
   const FROM = { text: 'bank text', statement: 'statement', manual: 'typed in' };
+  const known = (h) => h.value != null && h.value !== '' && !isNaN(h.value);
+  const unknown = banks.filter((h) => !known(h)).length;
+  const bankSub = [inr(sum(banks, (h) => Number(h.value) || 0)), unknown && `${unknown} balance${unknown === 1 ? '' : 's'} not known yet`].filter(Boolean).join(' · ');
   return html`
     <${PageHead} title="Net worth" sub="Everything you own, minus everything you owe" />
     <div class="stats">
@@ -48,10 +51,11 @@ export function Money() {
       <div class="panel"><${Bars} colLabel="A month" rows=${commit} /></div>
     </${Section}>`}
 
-    ${banks.length > 0 && html`<${Section} title="Bank accounts" sub=${inr(sum(banks, (h) => Number(h.value) || 0))}>
+    ${banks.length > 0 && html`<${Section} title="Bank accounts" sub=${bankSub}>
       <${List}>${banks.map((h) => html`<${Row} key=${h.id} icon="landmark" title=${h.name}
-        sub=${[h.asOf && `As of ${fmtDate(h.asOf)}`, FROM[h.balFrom] && `from a ${FROM[h.balFrom]}`.replace('from a typed in', 'typed in')].filter(Boolean).join(', ')}
-        right=${inr(h.value, { dec: true })} onClick=${() => openHoldingForm(h)} />`)}</${List}>
+        sub=${known(h) ? [h.asOf && `As of ${fmtDate(h.asOf)}`, FROM[h.balFrom] && `from a ${FROM[h.balFrom]}`.replace('from a typed in', 'typed in')].filter(Boolean).join(', ')
+          : 'Seen in a bank text. Tap to type the balance, or wait for a text that shows it'}
+        right=${known(h) ? inr(h.value, { dec: true }) : 'Balance not known yet'} onClick=${() => openHoldingForm(h)} />`)}</${List}>
     </${Section}>`}
 
     <${Section} title="Sections">

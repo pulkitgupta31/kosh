@@ -185,35 +185,79 @@ export function findBankAccount(bank, last4) {
   return exact.length === 1 ? exact[0] : null;
 }
 
+// The name Kosh gives an account it found in a text: bank and ending only, never the whole number.
+export const accountLabel = (bank, last4) => `${bank || 'Bank account'} ••${last4}`;
+// Is this ending one of your saved cards (same bank where both say)? A card is never listed as a bank account.
+function isCardEnding(issuerId, last4) {
+  return store.all('cards').some((c) => c.last4 && sameEnding(c.last4, last4) && (!issuerId || !c.issuerId || c.issuerId === issuerId || c.issuerId === 'other'));
+}
+// May a text that names an ending Kosh does not know add it as a bank account? Only for money moving in or out
+// of an account (not a card, a debit card's ending or an ATM withdrawal), when the text names the bank or says
+// the ending is an account's, and the ending is not one of your cards.
+function mayAddAccount(r) {
+  return !!r.last4 && !['card', 'debitcard', 'atm'].includes(r.via) && (!!r.bank || !!r.acct) && !isCardEnding(r.issuerId, r.last4);
+}
+// A text can tell more about an account Kosh found earlier: the bank's name, or more of the number's digits
+// ("XX765" then "XX0765"). Only names Kosh made up itself are changed; a name you typed stays.
+function moreAbout(acc, r) {
+  const part = {};
+  const auto = acc.source === 'sms' && acc.name === accountLabel(acc.bank, acc.account);
+  if (!acc.bank && r.bank) part.bank = r.bank;
+  if (acc.source === 'sms' && digits(r.last4).length > digits(acc.account).length && sameEnding(acc.account, r.last4)) part.account = r.last4;
+  if (auto && (part.bank || part.account)) part.name = accountLabel(part.bank || acc.bank, part.account || acc.account);
+  return part;
+}
+
 // A text moved money in or out of an account, or showed its balance: bring the account's balance up to date.
 // The balance the bank wrote in the text wins. Without one, the amount is added or taken off, but only when
 // the balance Kosh has is from before the text (a statement or a typed balance of the same day may already
 // include it). The previous balance is noted so that undoing the import puts it back.
+// An account Kosh has not seen yet is added from any such text; until a text gives its balance, it has none
+// (Money shows "Balance not known yet").
 function moveBalance(r, meta, applied, delta) {
   if (!r.last4 || r.via === 'card') return null;
   const date = r.date || meta.date || today();
   let acc = findBankAccount(r.bank, r.last4);
   const created = !acc;
   if (!acc) {
-    // A new account only from a text that says the balance and names the bank: a debit card's ending is not
-    // the account's, so it never makes one.
-    if (r.balance == null || !r.bank || r.via === 'debitcard' || r.via === 'atm') return null;
-    acc = store.put('holdings', { kind: 'bank', name: `${r.bank} ••${r.last4}`, bank: r.bank, account: r.last4, source: 'sms' });
+    if (!mayAddAccount(r)) return null;
+    acc = store.put('holdings', clean({ kind: 'bank', name: accountLabel(r.bank, r.last4), bank: r.bank || undefined, account: r.last4, source: 'sms' }));
   }
   const prev = { value: acc.value, asOf: acc.asOf, balFrom: acc.balFrom };
-  let part = null;
+  let part = created ? {} : moreAbout(acc, r);
+  if (!created) for (const k of Object.keys(part)) prev[k] = acc[k];
   if (r.balance != null) {
-    if (created || !acc.asOf || date >= acc.asOf) part = { value: r.balance, asOf: date, balFrom: 'text' };
+    if (created || !acc.asOf || date >= acc.asOf) part = { ...part, value: r.balance, asOf: date, balFrom: 'text' };
   } else if (delta && acc.value != null && acc.asOf && (date > acc.asOf || (date === acc.asOf && acc.balFrom === 'text'))) {
-    part = { value: Math.round((Number(acc.value) + delta) * 100) / 100, asOf: date, balFrom: 'text' };
+    part = { ...part, value: Math.round((Number(acc.value) + delta) * 100) / 100, asOf: date, balFrom: 'text' };
   }
-  if (!part) {
+  if (!Object.keys(part).length) {
     if (created) applied.push({ col: 'holdings', id: acc.id, created: true });
     return acc;
   }
   acc = store.put('holdings', { ...acc, ...part });
   applied.push(created ? { col: 'holdings', id: acc.id, created: true } : { col: 'holdings', id: acc.id, created: false, prev });
   return acc;
+}
+
+// Texts saved before Kosh listed every account only made an account when they gave its balance. Add the
+// accounts those older texts name (the money-in and money-out already saved), once, with no balance yet.
+export function addAccountsFromTexts() {
+  const added = [];
+  const spends = store.all('spends').filter((x) => x.last4 && !x.cardId && (x.via === 'account' || x.via === 'upi'))
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  for (const x of spends) {
+    if (!x.bank || findBankAccount(x.bank, x.last4) || !mayAddAccount(x)) continue;
+    added.push(store.put('holdings', { kind: 'bank', name: accountLabel(x.bank, x.last4), bank: x.bank, account: x.last4, source: 'sms' }));
+  }
+  return added;
+}
+// Run addAccountsFromTexts once on each phone (not in the sample data). → the accounts it added
+export function addAccountsFromTextsOnce() {
+  if (store.isDemo() || store.settings()?.textAccounts) return [];
+  const added = addAccountsFromTexts();
+  store.setSettings({ textAccounts: 1 });
+  return added;
 }
 
 // ---------- bank balance from a statement ----------

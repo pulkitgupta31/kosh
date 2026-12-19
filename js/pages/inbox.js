@@ -291,7 +291,7 @@ function BankTexts() {
   const spends = store.all('spends').sort(by((x) => x.date || '', -1));
   const month = today().slice(0, 7);
   const thisMonth = spends.filter((x) => (x.date || '').startsWith(month) && !x.cr && x.cat !== 'transfer');
-  const accounts = store.all('holdings').filter((h) => h.kind === 'bank' && h.balFrom === 'text').sort(by((h) => h.asOf || '', -1));
+  const accounts = store.all('holdings').filter((h) => h.kind === 'bank' && (h.balFrom === 'text' || (h.source === 'sms' && h.value == null))).sort(by((h) => h.asOf || '', -1));
   const pick = async (files) => {
     setBusy(true);
     try { toast(bankTextsToast(await importBankTextsFile(files[0])), 'good', 6000); } catch (e) { toast(errText(e), 'bad', 6000); }
@@ -330,7 +330,7 @@ function BankTexts() {
     </div>
     ${accounts.length > 0 && html`<div class="hr"></div>
       <p class="muted small">Account balances from the latest texts</p>
-      <${List}>${accounts.map((h) => html`<${Row} key=${h.id} icon="landmark" title=${h.name} sub=${`As of ${fmtDate(h.asOf)}`} right=${inr(h.value, { dec: true })} />`)}</${List}>`}
+      <${List}>${accounts.map((h) => html`<${Row} key=${h.id} icon="landmark" title=${h.name} sub=${h.value == null ? 'Balance not known yet' : `As of ${fmtDate(h.asOf)}`} right=${h.value == null ? '' : inr(h.value, { dec: true })} />`)}</${List}>`}
     ${spends.length > 0 && html`<div class="hr"></div>
       <p class="muted small">${thisMonth.length} spent this month, ${inr(sum(thisMonth, (x) => x.amount))}. Tap one to delete it.</p>
       <${List}>${spends.slice(0, 8).map((x) => html`<${Row} key=${x.id} icon=${x.cat === 'transfer' ? 'link' : x.cr ? 'trend' : 'tag'} title=${x.desc}

@@ -6,6 +6,7 @@ import { restoreHot, pushSnapshot } from './hot.js';
 import { Overlays, Icon, toast, Btn } from './ui.js';
 import { handleRedirect } from './mail/oauth.js';
 import { checkTexts, textsLine } from './sms-inbox.js';
+import { addAccountsFromTextsOnce } from './ingest.js';
 import { Home } from './pages/home.js';
 import { Cards, CardPage } from './pages/cards.js';
 import { Offers } from './pages/offers.js';
@@ -112,7 +113,14 @@ async function start(hotData) {
   }
   render(html`<${App} />`, document.getElementById('app'));
   pushSnapshot();
-  store.init().then(autoTexts);
+  store.init().then(() => {
+    // Bank accounts named in texts saved before Kosh listed every account (once; quietly if none).
+    try {
+      const n = addAccountsFromTextsOnce().length;
+      if (n) toast(`Added ${n} bank account${n === 1 ? '' : 's'} from your bank texts. See Money.`, 'good', 5000);
+    } catch { /* a bad record never stops the app from opening */ }
+    autoTexts();
+  });
   if (!inClaude) document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoTexts(); });
   if (oauth?.error) setTimeout(() => toast(oauth.error, 'bad', 5000), 300);
   if (oauth?.account) setTimeout(() => toast(`Connected ${oauth.account.email}`, 'good'), 300);

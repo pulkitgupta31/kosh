@@ -77,9 +77,9 @@ test('a text with a balance for an account Kosh does not have yet adds the accou
   await importBankTexts(file(['2026-12-19T09:00:00+05:30', 'Your A/C XXXXX2468 Credited INR 5,000.00 on 19/12/26 -Deposit by transfer from RAVI KUMAR. Avl Bal INR 10,000.00-SBI']));
   const h = bank('2468');
   assert.deepEqual([h.name, h.value, h.bank], ['SBI ••2468', 10000, 'SBI']);
-  // Without a balance, and for a card, nothing is made up.
+  // Without a balance the account is still listed, with no balance made up.
   await importBankTexts(file(['2026-12-19T10:00:00+05:30', 'Sent Rs.150.00 from Kotak Bank AC X3344 to teashop@upi on 19-12-26.UPI Ref 600000000030.']));
-  assert.equal(bank('3344'), undefined);
+  assert.deepEqual([bank('3344').name, bank('3344').value], ['Kotak Mahindra Bank ••3344', undefined]);
 });
 
 test('a statement does not replace a newer balance from a text, and an older one is replaced by it', () => {

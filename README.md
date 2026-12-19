@@ -29,8 +29,8 @@ Kosh runs in two ways:
 - **Insurance**: cover, premiums and renewal reminders.
 - **Subscriptions**: renewals from receipts in your mail, plus recurring charges found in card statements.
 - **Bank texts**: card spends, UPI payments, other debits, money coming in and card bills from your bank's SMS
-  alerts, so this month's spending shows before the statement arrives. Each bank account's balance follows its
-  latest text, and money moved between your own accounts counts as a transfer, not spending. On iPhone a
+  alerts, so this month's spending shows before the statement arrives. Every bank account the texts mention
+  is listed, and its balance follows its latest text, and money moved between your own accounts counts as a transfer, not spending. On iPhone a
   Shortcut saves the texts for you.
 - **Reminders**: one calendar file (.ics) with every due date for the next 12 months.
 - **Locked PDFs**: Indian statements are password protected. Add your name, date of birth, PAN and mobile
@@ -203,12 +203,17 @@ that are only scheduled, and texts from anyone other than a bank. It keeps only 
 paid, the date, the card or account ending and the balance, never the text itself. Bank texts carry less than
 a statement, so the statement PDF is still the full record.
 
-**Bank balances.** Add each bank account once in **Money → Investments → Add** (type **Savings account**), with the bank
-and the last four digits of the account number. After that, every text for that account keeps its balance on
-**Money → Bank accounts** up to date: the balance the bank writes in the text (`Avl Bal`) wins, and a text
-without one adds or takes off its amount. A text with a balance for an account Kosh does not have yet adds the
-account by itself. A statement PDF only replaces a balance that is older than the statement, and **Undo** on an
-import puts the balances back as they were.
+**Bank accounts and balances.** Every bank account your texts mention is listed on **Money → Bank accounts**
+by bank and ending (`HDFC Bank ••1234`), never the whole number. A text that moves money in or out of an
+account adds it if Kosh does not have it yet; until a text shows its balance (`Avl Bal`), it says **Balance not
+known yet**, and you can tap it to type the balance. After that, every text for the account keeps the balance up
+to date: the balance the bank writes in the text wins, and a text without one adds or takes off its amount. One
+account shown with different masks (`XX765`, `XX0765`) is listed once. Card spends, debit card spends, ATM
+withdrawals and endings of your saved cards never add a bank account. Texts saved before this added their
+accounts once, the first time Kosh opened after the update. You can still add an account yourself in
+**Money → Investments → Add** (type **Savings account**) with the bank and the last four digits. A statement PDF
+only replaces a balance that is older than the statement, and **Undo** on an import removes the accounts it
+added and puts the balances back as they were.
 
 **Transfers between your own accounts.** Money going out of one of your accounts and the same amount coming
 into another of yours within a day is marked as a transfer: neither counts in **Spending**. Both texts reached
