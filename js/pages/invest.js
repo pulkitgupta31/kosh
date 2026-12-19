@@ -1,4 +1,4 @@
-// Investments: mutual funds and demat holdings from your CAS, plus deposits, PPF, NPS, gold and accounts you add.
+// Investments: mutual funds and demat holdings from your CAS, plus deposits, PPF, NPS and gold you add. Bank accounts are on Money.
 import { html, useState } from '../h.js';
 import * as store from '../store.js';
 import { Section, Row, List, Btn, Stat, Empty, Bars, FilePick, toast } from '../ui.js';
@@ -13,7 +13,8 @@ export function Invest() {
   const t = today();
   const [busy, setBusy] = useState(false);
   const [navBusy, setNavBusy] = useState(false);
-  const all = store.all('holdings').map((h) => ({ h, v: holdingValue(h, t) }));
+  // Bank accounts have their own section on Money.
+  const all = store.all('holdings').filter((h) => h.kind !== 'bank').map((h) => ({ h, v: holdingValue(h, t) }));
   const value = sum(all, (x) => x.v);
   const withCost = all.filter((x) => x.h.cost > 0 || x.h.kind === 'fd');
   const cost = sum(withCost, (x) => (x.h.kind === 'fd' ? x.h.principal : x.h.cost));
@@ -43,10 +44,10 @@ export function Invest() {
     setNavBusy(false);
   };
   return html`
-    <${PageHead} back=${{ href: '#money', label: 'Net worth' }} title="Investments" sub=${casDate ? `Fund values from your statement of ${fmtDate(casDate, { year: true })}` : 'Funds, shares, deposits and savings'}
+    <${PageHead} back=${{ href: '#money', label: 'Net worth' }} title="Investments" sub=${casDate ? `Fund values from your statement of ${fmtDate(casDate, { year: true })}` : 'Funds, shares, deposits, PPF and NPS'}
       acts=${html`<${FilePick} kind="primary" onFiles=${onFiles}>${busy ? 'Reading…' : 'Import CAS'}</${FilePick}><${Btn} icon="plus" onClick=${() => openHoldingForm()}>Add</${Btn}>`} />
     ${!all.length ? html`<${Empty} icon="trend" title="No investments yet"
-        body="Import your Consolidated Account Statement (CAS) to bring in every mutual fund, or add deposits, PPF, NPS and savings by hand." />`
+        body="Import your Consolidated Account Statement (CAS) to bring in every mutual fund, or add deposits, PPF and NPS by hand. Bank accounts are on Money." />`
       : html`
       <div class="stats">
         <${Stat} label="Total value" value=${inr(value)} />
@@ -61,8 +62,7 @@ export function Invest() {
           const gp = c > 0 ? ((v - c) / c) * 100 : null;
           const sub = h.kind === 'mf' || h.kind === 'stock' ? `${num(h.units, 3)} units${h.nav ? ` × ${inr(h.nav, { dec: true })}` : ''}${h.folio ? ` · folio ${h.folio}` : ''}`
             : h.kind === 'fd' ? `${h.rate || '?'}% · matures ${fmtDate(h.maturity, { year: true })}` : h.asOf ? `As of ${fmtDate(h.asOf, { year: true })}` : '';
-          const unknown = h.kind === 'bank' && (h.value == null || h.value === '');
-          return html`<${Row} key=${h.id} title=${h.name} sub=${sub} right=${unknown ? 'Balance not known yet' : inr(v)} rightSub=${gp != null ? `${gp >= 0 ? '+' : ''}${pct(gp)}` : ''} onClick=${() => openHoldingForm(h)} />`;
+          return html`<${Row} key=${h.id} title=${h.name} sub=${sub} right=${inr(v)} rightSub=${gp != null ? `${gp >= 0 ? '+' : ''}${pct(gp)}` : ''} onClick=${() => openHoldingForm(h)} />`;
         })}</${List}>
       </${Section}>`)}`}
     <${Section} title="Get your CAS">

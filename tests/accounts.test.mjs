@@ -147,3 +147,27 @@ test('an account number written in groups with the middle hidden gives its endin
   // A date after an ending is not part of the number.
   assert.equal(end('INR 400.00 debited\nA/c no. XX1122\n19-12-26, 10:15:00\nUPI/P2A/600000000104/RAVI KUMAR\nAxis Bank'), '1122');
 });
+
+test("each account's transactions are its own: other banks with the same ending, cards and other accounts stay out", async () => {
+  const { accountTxns } = await import('../js/ingest.js');
+  await importBankTexts(file(
+    [at(9), 'Sent Rs.500.00 From HDFC Bank A/C *1234 To TEA SHOP On 19/12/26 Ref 600000000401'],
+    [at(10), 'Credit Alert! Rs.200.00 credited to HDFC Bank A/c XX1234 on 19-12-26 from VPA demo@okaxis (UPI 600000000402)'],
+    [at(11), 'Rs.300.00 debited from A/c XX1234 on 19-12-26 to VPA shop@okaxis. UPI Ref 600000000403. -Axis Bank'],
+    [at(12), 'Spent Rs.1,250.00 On HDFC Bank Card 1234 At SWIGGY On 2026-12-19:12:15:33. Not You? Call 18002586161'],
+    [at(13), 'ICICI Bank Acct XX765 debited for Rs 250.00 on 19-Dec-26; CAFE credited. UPI:600000000404.'],
+  ));
+  const hdfc = banks().find((h) => h.bank === 'HDFC Bank');
+  const axis = banks().find((h) => h.bank === 'Axis Bank');
+  assert.deepEqual(accountTxns(hdfc.id).map((x) => [x.desc, x.amount, !!x.cr]), [['demo@okaxis', 200, true], ['TEA SHOP', 500, false]]);
+  assert.deepEqual(accountTxns(axis.id).map((x) => x.amount), [300]);
+});
+
+test('an account page groups its transactions by month with what came in and went out', async () => {
+  const { byMonth } = await import('../js/pages/bank.js');
+  const m = byMonth([
+    { id: 'a', date: '2026-12-19', amount: 200, cr: true }, { id: 'b', date: '2026-12-02', amount: 50 },
+    { id: 'c', date: '2026-11-30', amount: 500 },
+  ]);
+  assert.deepEqual(m.map((x) => [x.month, x.in, x.out, x.list.length]), [['2026-12', 200, 50, 2], ['2026-11', 0, 500, 1]]);
+});
